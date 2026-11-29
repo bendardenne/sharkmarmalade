@@ -22,6 +22,7 @@ import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companio
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.playStateApi
@@ -57,7 +58,10 @@ class JellyfinMusicService : MediaLibraryService() {
                     putInt(PLAYLIST_INDEX_PREF, player.currentMediaItemIndex)
                 }
 
-                SuspendToFutureAdapter.launchFuture { reportPlayback(player) }
+                SuspendToFutureAdapter.launchFuture(
+                    Dispatchers.IO,
+                    launchUndispatched = false
+                ) { reportPlayback(player) }
             }
         }
     }

@@ -38,6 +38,37 @@ class MediaItemFactory(
         const val FAVOURITES = "FAVOURITES_ID"
         const val PLAYLISTS = "PLAYLISTS_ID"
         const val PARENT_KEY = "PARENT_KEY"
+
+        /**
+         * URL to stream a track, honouring the bitrate preference. Also used to download tracks.
+         */
+        fun audioStreamUrl(context: Context, jellyfinApi: ApiClient, id: UUID): String {
+            val preferenceBitrate = PreferenceManager
+                .getDefaultSharedPreferences(context)
+                .getString(PREF_BITRATE, DIRECT_STREAM)!!
+
+            val bitrate =
+                if (preferenceBitrate == DIRECT_STREAM) null else preferenceBitrate.toInt()
+
+            // Nice-to-have: it would be nice to force transcoding when the codec is not supported
+            //  (eg ALAC).
+            //  This would require that we know the codec upfront. we currently don't have access to
+            //  it because our BaseItemDtos are mostly fetched via getItemChildren, which queries the
+            //  /Items endpoint, which does not include the codec (mediaSources/mediaStreams) in its
+            //  response.
+
+            // When a file is not in this list of containers, it will always be transcoded.
+            // This list are containers that I tested.
+            val allowedContainers = listOf("flac", "mp3", "m4a", "aac", "ogg")
+            return jellyfinApi.universalAudioApi.getUniversalAudioStreamUrl(
+                id,
+                container = allowedContainers,
+                audioBitRate = bitrate,
+                maxStreamingBitrate = bitrate,
+                transcodingContainer = "mp3",
+                audioCodec = "mp3",
+            )
+        }
     }
 
     fun rootNode(): MediaItem {
@@ -222,31 +253,7 @@ class MediaItemFactory(
         // tracks within the same album, which seems weird.
         val artUrl = artUri(item.albumId ?: item.id)
 
-        val preferenceBitrate = PreferenceManager
-            .getDefaultSharedPreferences(context)
-            .getString(PREF_BITRATE, DIRECT_STREAM)!!
-
-        val bitrate = if (preferenceBitrate == DIRECT_STREAM) null else preferenceBitrate.toInt()
-
-        // Nice-to-have: it would be nice to force transcoding when the codec is not supported
-        //  (eg ALAC).
-        //  This would require that we know the codec upfront. we currently don't have access to
-        //  it because our BaseItemDtos are mostly fetched via getItemChildren, which queries the
-        //  /Items endpoint, which does not include the codec (mediaSources/mediaStreams) in its
-        //  response.
-
-        // When a file is not in this list of containers, it will always be transcoded.
-        // This list are containers that I tested.
-        val allowedContainers = listOf("flac", "mp3", "m4a", "aac", "ogg")
-        val audioStream =
-            jellyfinApi.universalAudioApi.getUniversalAudioStreamUrl(
-                item.id,
-                container = allowedContainers,
-                audioBitRate = bitrate,
-                maxStreamingBitrate = bitrate,
-                transcodingContainer = "mp3",
-                audioCodec = "mp3",
-            )
+        val audioStream = audioStreamUrl(context, jellyfinApi, item.id)
 
         val extras = Bundle()
         if (group != null) {
@@ -273,6 +280,9 @@ class MediaItemFactory(
             .setMediaId(item.id.toString())
             .setMediaMetadata(metadata)
             .setUri(audioStream)
+            // Stable key, so downloaded tracks are found regardless of token or bitrate in the URL.
+            // Must match the key used by OfflineLibrary.
+            .setCustomCacheKey(item.id.toString())
             .build()
     }
 

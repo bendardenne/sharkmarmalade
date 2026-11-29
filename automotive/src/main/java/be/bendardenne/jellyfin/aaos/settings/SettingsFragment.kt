@@ -1,8 +1,10 @@
 package be.bendardenne.jellyfin.aaos.settings
 
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.Formatter
 import android.util.Log
 import android.view.View
 import androidx.concurrent.futures.await
@@ -17,6 +19,7 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import kotlinx.coroutines.launch
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SwitchPreferenceCompat
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.android.material.snackbar.Snackbar
@@ -48,6 +51,73 @@ class SettingsFragment : PreferenceFragmentCompat() {
             logout()
             true
         }
+
+        findPreference<SwitchPreferenceCompat>("offline_enabled")?.let { enabled ->
+            enabled.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, value ->
+                // Turning it on asks for confirmation first, see confirmOfflineDownload.
+                if (value == true) {
+                    confirmOfflineDownload(enabled)
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+
+        val offlineSync = findPreference<Preference>("offline_sync")
+        offlineSync?.onPreferenceClickListener = Preference.OnPreferenceClickListener { pref ->
+            viewModel.syncOfflineLibrary()
+            true
+        }
+    }
+
+    /**
+     * Shows what would be downloaded and turns the [preference] on if the user agrees.
+     */
+    private fun confirmOfflineDownload(preference: SwitchPreferenceCompat) {
+        val context = requireContext()
+        val summary = preference.summary
+
+        // Prevents further clicks while the library is read.
+        preference.isEnabled = false
+        preference.setSummary(R.string.offline_preview_loading)
+
+        lifecycleScope.launch {
+            val preview = try {
+                viewModel.previewOfflineLibrary()
+            } catch (e: Exception) {
+                Log.w(LOG_MARKER, "Failed to preview the offline library", e)
+                null
+            }
+
+            preference.isEnabled = true
+            preference.summary = summary
+
+            if (preview == null) {
+                view?.let { Snackbar.make(it, R.string.offline_preview_failed, Snackbar.LENGTH_LONG).show() }
+                return@launch
+            }
+
+            val size = Formatter.formatShortFileSize(context, preview.bytes)
+            val free = Formatter.formatShortFileSize(context, preview.freeBytes)
+            val message = if (preview.tracks < preview.totalTracks) {
+                getString(
+                    R.string.offline_confirm_message_partial,
+                    preview.tracks, preview.totalTracks, size, free
+                )
+            } else {
+                getString(R.string.offline_confirm_message, preview.tracks, size, free)
+            }
+
+            AlertDialog.Builder(context)
+                .setTitle(R.string.offline_confirm_title)
+                .setMessage(message)
+                .setPositiveButton(R.string.offline_confirm_positive) { _, _ ->
+                    preference.isChecked = true
+                }
+                .setNegativeButton(R.string.offline_confirm_negative, null)
+                .show()
+        }
     }
 
     private fun logout() {
@@ -74,6 +144,13 @@ class SettingsFragment : PreferenceFragmentCompat() {
         viewModel.logUploadStatus.observe(viewLifecycleOwner) { status ->
             Snackbar.make(view, status, Snackbar.LENGTH_LONG).show()
         }
+
+        viewModel.offlineStatus.observe(viewLifecycleOwner) { status ->
+            val used = Formatter.formatShortFileSize(requireContext(), status.bytes)
+            findPreference<Preference>("offline_sync")?.summary =
+                getString(R.string.offline_status, status.downloaded, status.total, used)
+        }
+        viewModel.observeOfflineStatus()
 
         viewModel.logoutStatus.observe(viewLifecycleOwner) { loggedOut ->
             if (loggedOut) {

@@ -21,7 +21,9 @@ import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companio
 import be.bendardenne.jellyfin.aaos.JellyfinMediaLibrarySessionCallback.Companion.PLAYLIST_TRACK_POSITON_MS_PREF
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
+import be.bendardenne.jellyfin.aaos.offline.OfflineLibrary
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.playStateApi
@@ -34,6 +36,9 @@ class JellyfinMusicService : MediaLibraryService() {
 
     @Inject
     lateinit var jellyfin: Jellyfin
+
+    @Inject
+    lateinit var offlineLibrary: OfflineLibrary
 
     private lateinit var accountManager: JellyfinAccountManager
     private lateinit var jellyfinApi: ApiClient
@@ -57,7 +62,10 @@ class JellyfinMusicService : MediaLibraryService() {
                     putInt(PLAYLIST_INDEX_PREF, player.currentMediaItemIndex)
                 }
 
-                SuspendToFutureAdapter.launchFuture { reportPlayback(player) }
+                SuspendToFutureAdapter.launchFuture(
+                    Dispatchers.IO,
+                    launchUndispatched = false
+                ) { reportPlayback(player) }
             }
         }
     }
@@ -144,13 +152,20 @@ class JellyfinMusicService : MediaLibraryService() {
             remove(PLAYLIST_INDEX_PREF)
             remove(PLAYLIST_TRACK_POSITON_MS_PREF)
         }
+
+        // Downloads belong to the previous account.
+        offlineLibrary.removeAll()
     }
 
     fun onLogin() {
         val headers = jellyfinApi.auth(accountManager)
 
         val authedFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers)
-        mediaSourceFactory.setDataSourceFactory(authedFactory)
+        // Play downloaded tracks from local storage, stream the others.
+        mediaSourceFactory.setDataSourceFactory(offlineLibrary.playbackDataSourceFactory(authedFactory))
+
+        offlineLibrary.refreshCredentials()
+        offlineLibrary.requestSync()
 
         // Trigger a refresh upon login.
         mediaLibrarySession.notifyChildrenChanged(ROOT_ID, 4, null)

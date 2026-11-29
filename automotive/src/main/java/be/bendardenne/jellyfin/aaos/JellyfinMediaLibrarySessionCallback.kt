@@ -39,6 +39,7 @@ import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import org.jellyfin.sdk.api.client.ApiClient
@@ -168,7 +169,10 @@ class JellyfinMediaLibrarySessionCallback(
 
         ensureTree(params)
 
-        return SuspendToFutureAdapter.launchFuture {
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) {
             LibraryResult.ofItem(
                 tree.getItem(ROOT_ID),
                 params
@@ -198,7 +202,10 @@ class JellyfinMediaLibrarySessionCallback(
             )
         }
 
-        return SuspendToFutureAdapter.launchFuture {
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) {
             LibraryResult.ofItemList(tree.getChildren(parentId), params)
         }
     }
@@ -231,7 +238,10 @@ class JellyfinMediaLibrarySessionCallback(
         mediaId: String,
     ): ListenableFuture<LibraryResult<MediaItem>> {
         Log.i(LOG_MARKER, "onGetItem $mediaId")
-        return SuspendToFutureAdapter.launchFuture {
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) {
             LibraryResult.ofItem(
                 tree.getItem(mediaId),
                 null
@@ -245,7 +255,10 @@ class JellyfinMediaLibrarySessionCallback(
         mediaItems: List<MediaItem>,
     ): ListenableFuture<List<MediaItem>> {
         Log.i(LOG_MARKER, "onAddMediaItems $mediaItems")
-        return SuspendToFutureAdapter.launchFuture { resolveMediaItems(mediaItems) }
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) { resolveMediaItems(mediaItems) }
     }
 
     override fun onSetMediaItems(
@@ -256,7 +269,10 @@ class JellyfinMediaLibrarySessionCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         Log.i(LOG_MARKER, "onSetMediaItems $mediaItems")
-        return SuspendToFutureAdapter.launchFuture {
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) {
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
                 val resolvedItems = expandSingleItem(singleItem)
@@ -338,7 +354,10 @@ class JellyfinMediaLibrarySessionCallback(
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<Void>> {
         ensureTree(params)
-        return SuspendToFutureAdapter.launchFuture {
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) {
             val results = tree.search(query).size
             session.notifySearchResultChanged(browser, query, results, params)
             LibraryResult.ofVoid(params)
@@ -354,7 +373,10 @@ class JellyfinMediaLibrarySessionCallback(
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
         ensureTree(params)
-        return SuspendToFutureAdapter.launchFuture {
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) {
             val results = tree.search(query)
             LibraryResult.ofItemList(results, params)
         }
@@ -366,7 +388,10 @@ class JellyfinMediaLibrarySessionCallback(
         isForPlayback: Boolean
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         ensureTree(null)
-        return SuspendToFutureAdapter.launchFuture {
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) {
             val prefs = PreferenceManager.getDefaultSharedPreferences(service)
 
             val mediaItemsToRestore = prefs
@@ -437,7 +462,10 @@ class JellyfinMediaLibrarySessionCallback(
             session.player.replaceMediaItem(session.player.currentMediaItemIndex, mediaItem)
         }
 
-        return SuspendToFutureAdapter.launchFuture {
+        return SuspendToFutureAdapter.launchFuture(
+            Dispatchers.IO,
+            launchUndispatched = false
+        ) {
             applyRating(mediaId, rating)
             SessionResult(SessionResult.RESULT_SUCCESS)
         }

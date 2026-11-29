@@ -86,11 +86,11 @@ class MediaItemFactory(
     }
 
     fun latestAlbums(): MediaItem {
-        return albumCategory(LATEST_ALBUMS, "Latest", "schedule")
+        return albumCategory(LATEST_ALBUMS, context.getString(R.string.latest), "schedule")
     }
 
     fun randomAlbums(): MediaItem {
-        return albumCategory(RANDOM_ALBUMS, "Random", "casino")
+        return albumCategory(RANDOM_ALBUMS, context.getString(R.string.random), "casino")
     }
 
 
@@ -128,7 +128,7 @@ class MediaItemFactory(
         )
 
         val metadata = MediaMetadata.Builder()
-            .setTitle("Favourites")
+            .setTitle(context.getString(R.string.favourites))
             .setIsBrowsable(true)
             .setIsPlayable(false)
             .setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/star_filled".toUri())
@@ -150,7 +150,7 @@ class MediaItemFactory(
         )
 
         val metadata = MediaMetadata.Builder()
-            .setTitle("Playlists")
+            .setTitle(context.getString(R.string.playlists))
             .setIsBrowsable(true)
             .setIsPlayable(false)
             .setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/playlists".toUri())

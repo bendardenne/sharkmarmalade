@@ -6,7 +6,7 @@
             android:key="album_behaviour"
             android:title="@string/album_behaviour"
             android:entries="@array/albumBehaviour"
-            android:entryValues="@array/albumBehaviour"
+            android:entryValues="@array/albumBehaviourValues"
             android:summary="%s"
             android:defaultValue="Play"
             />

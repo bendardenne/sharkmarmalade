@@ -34,4 +34,21 @@
     <string name="logout">Logout</string>
     <string name="logout_summary">Sign out of your Jellyfin account</string>
     <string name="logged_out">Logged out successfully</string>
+    <string name="offline">Offline</string>
+    <string name="offline_enabled">Download library</string>
+    <string name="offline_enabled_summary">Download tracks to play them from local storage. At least 20% of the storage is kept free. Turning this off deletes the downloads.</string>
+    <string name="offline_unmetered_only">Download on unmetered networks only</string>
+    <string name="offline_favourites_only">Favourites only</string>
+    <string name="offline_favourites_only_summary">Only download favourite tracks, and the tracks of favourite albums and artists.</string>
+    <string name="offline_sync">Sync downloads now</string>
+    <string name="offline_preview_loading">Checking the library…</string>
+    <string name="offline_preview_failed">Could not read the library</string>
+    <string name="offline_confirm_title">Download library?</string>
+    <string name="offline_confirm_message">%1$d tracks (%2$s) will be downloaded. %3$s of storage are free, 20%% of the storage always stays free.</string>
+    <string name="offline_confirm_message_partial">%1$d of %2$d tracks (%3$s) fit in the available storage and will be downloaded. %4$s of storage are free, 20%% of the storage always stays free.</string>
+    <string name="offline_confirm_positive">Download</string>
+    <string name="offline_confirm_negative">Cancel</string>
+    <string name="offline_status">%1$d of %2$d tracks downloaded (%3$s)</string>
+    <string name="offline_notification_channel">Downloads</string>
+    <string name="offline_notification_message">Downloading library</string>
 </resources>

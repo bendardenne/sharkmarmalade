@@ -23,6 +23,29 @@
 
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="@string/offline">
+        <SwitchPreferenceCompat
+            android:key="offline_enabled"
+            android:title="@string/offline_enabled"
+            android:summary="@string/offline_enabled_summary"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="offline_unmetered_only"
+            android:title="@string/offline_unmetered_only"
+            android:dependency="offline_enabled"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="offline_favourites_only"
+            android:title="@string/offline_favourites_only"
+            android:summary="@string/offline_favourites_only_summary"
+            android:dependency="offline_enabled"
+            android:defaultValue="true" />
+        <Preference
+            android:key="offline_sync"
+            android:title="@string/offline_sync"
+            android:dependency="offline_enabled" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/about">
         <Preference
             android:key="upload_logs"

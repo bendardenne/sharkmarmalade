@@ -71,6 +71,7 @@ class JellyfinMusicService : MediaLibraryService() {
 
         accountManager = JellyfinAccountManager(AccountManager.get(applicationContext))
         mediaSourceFactory = DefaultMediaSourceFactory(this)
+            .setLoadErrorHandlingPolicy(NetworkTolerantLoadErrorHandlingPolicy())
             .setDataSourceFactory(
                 DefaultDataSource.Factory(
                     this,

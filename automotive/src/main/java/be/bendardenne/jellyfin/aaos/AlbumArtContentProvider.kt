@@ -34,6 +34,8 @@ class AlbumArtContentProvider : ContentProvider() {
         private val uriMap = ConcurrentHashMap<Uri, Uri>()
         private val inProgress = HashMap<Uri, CountDownLatch>()
 
+        private val CACHED_FILE_NAME = Regex("[0-9a-f]{32}")
+
         private fun md5(input: String): String {
             val bytes = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
             return bytes.joinToString("") { "%02x".format(it) }
@@ -63,13 +65,19 @@ class AlbumArtContentProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         val context = this.context ?: return null
-        val remoteUri = uriMap[uri] ?: throw FileNotFoundException(uri.path)
-        val file = File(context.cacheDir, uri.path)
+        // Exported provider: only serve names from mapUri(), so paths can't escape cacheDir.
+        val name = uri.pathSegments.singleOrNull()
+        if (name == null || !CACHED_FILE_NAME.matches(name)) {
+            throw FileNotFoundException(uri.path)
+        }
+        val file = File(context.cacheDir, name)
 
+        // Serve from disk even before mapUri() ran in this process (e.g. after a restart).
         if (file.exists() && file.length() > 0) {
-            Log.d(LOG_MARKER, "Returning existing file for $remoteUri: $file")
+            Log.d(LOG_MARKER, "Returning existing file for $uri: $file")
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         }
+        val remoteUri = uriMap[uri] ?: throw FileNotFoundException(uri.path)
 
         // Several threads may request the same image (typical when listing an album).
         // To avoid firing multiple downloads, the first thread makes the request, others will wait.

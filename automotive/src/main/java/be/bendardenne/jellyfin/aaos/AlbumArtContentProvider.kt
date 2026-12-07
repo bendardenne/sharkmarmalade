@@ -26,8 +26,12 @@ import java.util.concurrent.TimeUnit
  */
 class AlbumArtContentProvider : ContentProvider() {
 
+    // A read timeout is what makes OkHttp check a pooled connection is still alive.
     private val client = OkHttpClient.Builder()
         .addInterceptor(UserAgentInterceptor)
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .writeTimeout(4, TimeUnit.SECONDS)
         .build()
 
     companion object {
@@ -148,7 +152,9 @@ class AlbumArtContentProvider : ContentProvider() {
             } catch (e: IOException) {
                 Log.w(LOG_MARKER, "Download of $remoteUri failed (attempt $attempt)", e)
                 if (attempt == 1) {
+                    // Let OkHttp's 1 s ping flag a dead connection, then retry on a fresh one.
                     Thread.sleep(1000)
+                    client.connectionPool.evictAll()
                 }
             } catch (e: Exception) {
                 Log.e(LOG_MARKER, "Failed to download $remoteUri", e)

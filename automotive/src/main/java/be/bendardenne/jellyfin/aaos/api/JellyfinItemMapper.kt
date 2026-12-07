@@ -3,8 +3,11 @@ package be.bendardenne.jellyfin.aaos.api
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import be.bendardenne.jellyfin.aaos.AlbumArtContentProvider
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_AAC
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_OPUS
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.audioApi
 import org.jellyfin.sdk.api.operations.ImageApi
@@ -12,6 +15,7 @@ import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
+import org.jellyfin.sdk.model.api.MediaStreamProtocol
 
 /** Maps Jellyfin [BaseItemDto]s onto [MediaItem]s using the shared [MediaItemFactory]. */
 class JellyfinItemMapper(
@@ -53,13 +57,16 @@ class JellyfinItemMapper(
         // When a file is not in this list of containers, it will always be transcoded.
         // This list are containers that I tested.
         val allowedContainers = listOf("flac", "mp3", "m4a", "aac", "ogg")
+        val hls = hlsTranscode(factory.preferredTranscode())
         val audioStream = api.audioApi.getUniversalAudioStreamUrl(
             dto.id,
-            container = allowedContainers,
-            audioBitRate = bitrate,
+            // Forces a transcode, except for MPEG-TS audio files, which would direct-stream.
+            container = if (hls != null) listOf("ts") else allowedContainers,
+            audioBitRate = bitrate ?: hls?.bitrate,
             maxStreamingBitrate = bitrate,
-            transcodingContainer = "mp3",
-            audioCodec = "mp3",
+            transcodingContainer = hls?.container ?: "mp3",
+            transcodingProtocol = if (hls != null) MediaStreamProtocol.HLS else null,
+            audioCodec = hls?.codec ?: "mp3",
         )
 
         return factory.track(
@@ -68,6 +75,8 @@ class JellyfinItemMapper(
             albumArtist = dto.albumArtist,
             artworkUri = artUrl,
             streamUri = audioStream.toUri(),
+            // The URL doesn't end in .m3u8, so tell ExoPlayer it's HLS.
+            streamMimeType = if (hls != null) MimeTypes.APPLICATION_M3U8 else null,
             isFavourite = dto.userData?.isFavorite == true,
             durationMs = dto.runTimeTicks?.div(10_000),
             group = group,
@@ -85,4 +94,13 @@ class JellyfinItemMapper(
         )
         return AlbumArtContentProvider.mapUri(artUrl.toUri())
     }
+}
+
+private data class HlsTranscode(val codec: String, val container: String, val bitrate: Int)
+
+/** HLS settings for a "Streaming format" preference, or null to stream the original file. */
+private fun hlsTranscode(transcode: String?): HlsTranscode? = when (transcode) {
+    TRANSCODE_AAC -> HlsTranscode("aac", "ts", 256_000)
+    TRANSCODE_OPUS -> HlsTranscode("opus", "mp4", 128_000)
+    else -> null
 }

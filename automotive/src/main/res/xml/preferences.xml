@@ -21,6 +21,14 @@
             android:summary="%s"
             android:title="@string/max_bitrate" />
 
+        <DropDownPreference
+            android:key="transcode"
+            android:entries="@array/transcode"
+            android:entryValues="@array/transcodeValues"
+            android:defaultValue="Off"
+            android:summary="%s"
+            android:title="@string/streaming_format" />
+
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/account">

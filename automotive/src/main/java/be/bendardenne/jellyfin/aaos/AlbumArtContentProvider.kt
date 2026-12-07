@@ -102,41 +102,12 @@ class AlbumArtContentProvider : ContentProvider() {
             return null
         }
 
-        var tmpFile: File? = null
-        Log.d(LOG_MARKER, "Downloading $remoteUri ...")
         try {
-            tmpFile = File.createTempFile("sharkmarmalade-albumart", ".png", context.cacheDir)
-            val request = Request.Builder()
-                .url(remoteUri.toString())
-                .build()
-            client.newCall(request).execute().use {
-                if (it.body != null && it.code == 200) {
-                    Log.d(LOG_MARKER, "Downloaded $remoteUri")
-                    val source = it.body!!.source()
-                    source.request(Long.MAX_VALUE)
-
-                    tmpFile.sink().buffer().use { sink ->
-                        sink.writeAll(source)
-                    }
-
-                    if (!tmpFile.renameTo(file)) {
-                        throw IOException("Failed to cache artwork at $file")
-                    }
-                } else {
-                    Log.w(LOG_MARKER, "Failed to download $remoteUri: \n ${it.code} - ${it.body.string()}")
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(LOG_MARKER, "Failed to download $remoteUri", e)
+            fetch(remoteUri, file, context.cacheDir)
         } finally {
             synchronized(inProgress) {
                 download.countDown()
                 inProgress.remove(uri)
-            }
-            tmpFile?.let {
-                if (it.exists() && !it.delete()) {
-                    Log.w(LOG_MARKER, "Failed to remove temporary artwork file $it")
-                }
             }
         }
 
@@ -145,6 +116,51 @@ class AlbumArtContentProvider : ContentProvider() {
         }
 
         return null
+    }
+
+    /** Downloads [remoteUri] into [file], retrying once if the connection fails. */
+    private fun fetch(remoteUri: Uri, file: File, dir: File) {
+        val request = Request.Builder()
+            .url(remoteUri.toString())
+            .build()
+
+        for (attempt in 1..2) {
+            var tmpFile: File? = null
+            Log.d(LOG_MARKER, "Downloading $remoteUri ...")
+            try {
+                tmpFile = File.createTempFile("sharkmarmalade-albumart", ".png", dir)
+                client.newCall(request).execute().use {
+                    if (it.code != 200) {
+                        Log.w(LOG_MARKER, "Failed to download $remoteUri: \n ${it.code} - ${it.body.string()}")
+                        return
+                    }
+
+                    tmpFile.sink().buffer().use { sink ->
+                        sink.writeAll(it.body.source())
+                    }
+
+                    if (!tmpFile.renameTo(file)) {
+                        throw IOException("Failed to cache artwork at $file")
+                    }
+                    Log.d(LOG_MARKER, "Downloaded $remoteUri")
+                    return
+                }
+            } catch (e: IOException) {
+                Log.w(LOG_MARKER, "Download of $remoteUri failed (attempt $attempt)", e)
+                if (attempt == 1) {
+                    Thread.sleep(1000)
+                }
+            } catch (e: Exception) {
+                Log.e(LOG_MARKER, "Failed to download $remoteUri", e)
+                return
+            } finally {
+                tmpFile?.let {
+                    if (it.exists() && !it.delete()) {
+                        Log.w(LOG_MARKER, "Failed to remove temporary artwork file $it")
+                    }
+                }
+            }
+        }
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null

@@ -3,6 +3,7 @@ package be.bendardenne.jellyfin.aaos
 import android.content.Context
 import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
@@ -17,6 +18,7 @@ object BrowseTabs {
         "random" to RANDOM_ALBUMS,
         "favourites" to FAVOURITES,
         "playlists" to PLAYLISTS,
+        "genres" to GENRES,
     )
 
     // Same as the defaults in preferences.xml.

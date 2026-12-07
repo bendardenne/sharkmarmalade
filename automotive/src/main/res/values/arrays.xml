@@ -24,6 +24,7 @@
         <item>Random</item>
         <item>Favourites</item>
         <item>Playlists</item>
+        <item>Genres</item>
     </string-array>
 
     <string-array name="tabViewValues">
@@ -32,6 +33,7 @@
         <item>random</item>
         <item>favourites</item>
         <item>playlists</item>
+        <item>genres</item>
     </string-array>
 
     <string-array name="albumBehaviour">

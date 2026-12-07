@@ -5,12 +5,15 @@ import android.util.Log
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_ARTIST
+import androidx.media3.common.MediaMetadata.MEDIA_TYPE_GENRE
 import androidx.media3.common.MediaMetadata.MEDIA_TYPE_PLAYLIST
 import androidx.media3.common.Rating
 import be.bendardenne.jellyfin.aaos.BrowseTabs
 import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
@@ -25,10 +28,12 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.artistApi
+import org.jellyfin.sdk.api.client.extensions.get
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.userDataApi
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemDtoQueryResult
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
@@ -52,6 +57,10 @@ class JellyfinTree(
     private val itemFactory = MediaItemFactory(context)
     private val mapper = JellyfinItemMapper(itemFactory, jellyfinApi, artSize)
 
+    private companion object {
+        const val SHUFFLE_TRACKS = 200
+    }
+
     private val mediaItems: Cache<String, MediaItem> = CacheBuilder.newBuilder()
         .maximumSize(1000)
         .build()
@@ -69,9 +78,14 @@ class JellyfinTree(
                 RANDOM_ALBUMS -> itemFactory.randomAlbums()
                 FAVOURITES -> itemFactory.favourites()
                 PLAYLISTS -> itemFactory.playlists()
+                GENRES -> itemFactory.genres()
                 else -> {
-                    val response = jellyfinApi.libraryApi.getItem(id.toUUID())
-                    mapper.create(response.content)
+                    if (id.startsWith(GENRE_SHUFFLE_PREFIX)) {
+                        itemFactory.shuffle(id)
+                    } else {
+                        val response = jellyfinApi.libraryApi.getItem(id.toUUID())
+                        mapper.create(response.content)
+                    }
                 }
             }
 
@@ -89,7 +103,13 @@ class JellyfinTree(
             RANDOM_ALBUMS -> getRandomAlbums()
             FAVOURITES -> getFavourite()
             PLAYLISTS -> getPlaylists()
-            else -> getItemChildren(id)
+            GENRES -> getGenres()
+            else -> when {
+                id.startsWith(GENRE_SHUFFLE_PREFIX) ->
+                    getGenreShuffleTracks(id.removePrefix(GENRE_SHUFFLE_PREFIX))
+
+                else -> getItemChildren(id)
+            }
         }
     }
 
@@ -123,6 +143,43 @@ class JellyfinTree(
         return response.content.items.map { cache(it) }
     }
 
+    private suspend fun getGenres(): List<MediaItem> {
+        // Not wrapped by the SDK; /Genres misses some music genres.
+        val response = jellyfinApi.get<BaseItemDtoQueryResult>(
+            "/MusicGenres",
+            queryParameters = mapOf(
+                "includeItemTypes" to listOf(BaseItemKind.AUDIO),
+                "sortBy" to listOf(ItemSortBy.SORT_NAME),
+                "enableImages" to false
+            )
+        )
+
+        return response.content.items.map { cache(it) }
+    }
+
+    private suspend fun getGenreChildren(id: String): List<MediaItem> {
+        val response = jellyfinApi.libraryApi.getItems(
+            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+            recursive = true,
+            genreIds = listOf(id.toUUID()),
+            sortBy = listOf(ItemSortBy.SORT_NAME)
+        )
+
+        return listOf(getItem(GENRE_SHUFFLE_PREFIX + id)) + response.content.items.map { cache(it) }
+    }
+
+    private suspend fun getGenreShuffleTracks(genreId: String): List<MediaItem> {
+        val response = jellyfinApi.libraryApi.getItems(
+            includeItemTypes = listOf(BaseItemKind.AUDIO),
+            recursive = true,
+            genreIds = listOf(genreId.toUUID()),
+            sortBy = listOf(ItemSortBy.RANDOM),
+            limit = SHUFFLE_TRACKS
+        )
+
+        return response.content.items.map { cache(it) }
+    }
+
     private suspend fun getPlaylists(): List<MediaItem> {
         val response = jellyfinApi.libraryApi.getItems(
             includeItemTypes = listOf(BaseItemKind.PLAYLIST),
@@ -138,6 +195,10 @@ class JellyfinTree(
     private suspend fun getItemChildren(id: String): List<MediaItem> {
         if (getItem(id).mediaMetadata.mediaType == MEDIA_TYPE_ARTIST) {
             return getArtistAlbums(id)
+        }
+
+        if (getItem(id).mediaMetadata.mediaType == MEDIA_TYPE_GENRE) {
+            return getGenreChildren(id)
         }
 
         var sortBy = listOf(

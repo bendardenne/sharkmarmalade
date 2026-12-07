@@ -19,6 +19,8 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_AAC
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.TRANSCODE_OPUS
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import dev.zt64.subsonic.api.model.Album
@@ -379,7 +381,8 @@ class SubsonicTree(
     ): MediaItem {
         val streamUrl = api.getStreamUrl(
             song.id,
-            maxBitRate = itemFactory.preferredBitrate()?.takeIf { it > 0 } ?: 0
+            maxBitRate = itemFactory.preferredBitrate()?.takeIf { it > 0 } ?: 0,
+            format = subsonicStreamFormat(itemFactory.preferredTranscode())
         )
 
         return itemFactory.track(
@@ -401,6 +404,13 @@ class SubsonicTree(
         val cacheKey = subsonicArtworkCacheKey(serverUrl, username, coverArtId, artSize)
         return AlbumArtContentProvider.mapUri(remoteUrl.toUri(), cacheKey)
     }
+}
+
+/** `stream?format=` for a "Streaming format" preference, or null for the original file. */
+private fun subsonicStreamFormat(transcode: String?): String? = when (transcode) {
+    TRANSCODE_AAC -> "aac"
+    TRANSCODE_OPUS -> "opus"
+    else -> null
 }
 
 internal fun subsonicArtworkCacheKey(

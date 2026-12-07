@@ -36,6 +36,18 @@ class MediaItemFactory(private val context: Context) {
         const val PLAY_ALL_PREFIX = "PLAY_ALL:"
         const val SHUFFLE_ALL_PREFIX = "SHUFFLE_ALL:"
 
+        // Track row ids in albums and playlists: IN:<index>:<list id length>:<list id><track id>.
+        const val IN_LIST_PREFIX = "IN:"
+
+        fun parseInList(id: String): InList? {
+            if (!id.startsWith(IN_LIST_PREFIX)) return null
+            val (index, parentLength, ids) = id.removePrefix(IN_LIST_PREFIX).split(":", limit = 3)
+                .takeIf { it.size == 3 } ?: return null
+            val position = index.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val length = parentLength.toIntOrNull()?.takeIf { it in 0..ids.length } ?: return null
+            return InList(ids.take(length), position, ids.drop(length))
+        }
+
         fun parsePlayAll(id: String): PlayAll? = when {
             id.startsWith(PLAY_ALL_PREFIX) -> PlayAll(id.removePrefix(PLAY_ALL_PREFIX), false)
             id.startsWith(SHUFFLE_ALL_PREFIX) -> PlayAll(id.removePrefix(SHUFFLE_ALL_PREFIX), true)
@@ -46,6 +58,11 @@ class MediaItemFactory(private val context: Context) {
     /** A Play/Shuffle row of an album or playlist. */
     data class PlayAll(val parentId: String, val shuffle: Boolean) {
         val mediaId get() = (if (shuffle) SHUFFLE_ALL_PREFIX else PLAY_ALL_PREFIX) + parentId
+    }
+
+    /** A track row in an album or playlist. */
+    data class InList(val parentId: String, val index: Int, val trackId: String) {
+        val mediaId get() = "$IN_LIST_PREFIX$index:${parentId.length}:$parentId$trackId"
     }
 
     fun playAllRow(playAll: PlayAll): MediaItem {

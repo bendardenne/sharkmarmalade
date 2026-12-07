@@ -40,6 +40,7 @@ class MediaItemFactory(private val context: Context) {
         // e.g. "ARTISTS_AZ:B"
         const val ARTISTS_AZ_PREFIX = "ARTISTS_AZ:"
         const val ALBUMS_AZ_PREFIX = "ALBUMS_AZ:"
+        const val RECENTLY_PLAYED = "RECENTLY_PLAYED_ID"
         const val PARENT_KEY = "PARENT_KEY"
     }
 
@@ -72,6 +73,10 @@ class MediaItemFactory(private val context: Context) {
 
     fun randomAlbums(): MediaItem {
         return albumCategory(RANDOM_ALBUMS, "Random", "casino")
+    }
+
+    fun recentlyPlayed(): MediaItem {
+        return albumCategory(RECENTLY_PLAYED, "Recently played", "history")
     }
 
     private fun albumCategory(id: String, label: String, icon: String): MediaItem {

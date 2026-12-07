@@ -25,6 +25,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PRE
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
@@ -104,6 +105,7 @@ class SubsonicTree(
             GENRES -> itemFactory.genres()
             ARTISTS_AZ -> itemFactory.artistsAz()
             ALBUMS_AZ -> itemFactory.albumsAz()
+            RECENTLY_PLAYED -> itemFactory.recentlyPlayed()
             else -> when {
                 id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX) ->
                     itemFactory.letterFolder(id)
@@ -136,6 +138,7 @@ class SubsonicTree(
             GENRES -> getGenres()
             ARTISTS_AZ -> getLetters(ARTISTS_AZ_PREFIX) { loadArtistLetters() }
             ALBUMS_AZ -> getLetters(ALBUMS_AZ_PREFIX) { loadAlbumLetters() }
+            RECENTLY_PLAYED -> getRecentlyPlayedAlbums()
             else -> when {
                 id.startsWith(ARTISTS_AZ_PREFIX) ->
                     getLetter(id.removePrefix(ARTISTS_AZ_PREFIX)) { artistLetters ?: loadArtistLetters() }
@@ -354,6 +357,29 @@ class SubsonicTree(
             albums.addAll(page)
         } while (page.size == ALBUM_PAGE_SIZE && albums.size < MAX_ALBUMS)
         return albums
+    }
+
+    private suspend fun getRecentlyPlayedAlbums(): List<MediaItem> {
+        return try {
+            val albums = api.getAlbumsID3(AlbumListType.Recent, size = 120)
+            albums.map {
+                val item = createAlbumItem(it)
+                mediaItems.put(item.mediaId, item)
+                item
+            }
+        } catch (e: Exception) {
+            try {
+                val albums = api.getAlbums(AlbumListType.Recent, size = 120)
+                albums.map {
+                    val item = createAlbumItem(it)
+                    mediaItems.put(item.mediaId, item)
+                    item
+                }
+            } catch (e2: Exception) {
+                Log.e(LOG_MARKER, "Failed to get recently played albums", e2)
+                emptyList()
+            }
+        }
     }
 
     private suspend fun getFavourites(): List<MediaItem> {

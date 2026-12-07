@@ -9,6 +9,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
 
 /** The root tabs chosen in Settings → Browse tabs. */
@@ -23,6 +24,7 @@ object BrowseTabs {
         "genres" to GENRES,
         "artists_az" to ARTISTS_AZ,
         "albums_az" to ALBUMS_AZ,
+        "recently_played" to RECENTLY_PLAYED,
     )
 
     // Same as the defaults in preferences.xml.

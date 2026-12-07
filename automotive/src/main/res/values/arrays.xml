@@ -27,6 +27,7 @@
         <item>Genres</item>
         <item>Artists A–Z</item>
         <item>Albums A–Z</item>
+        <item>Recently played</item>
     </string-array>
 
     <string-array name="tabViewValues">
@@ -38,6 +39,7 @@
         <item>genres</item>
         <item>artists_az</item>
         <item>albums_az</item>
+        <item>recently_played</item>
     </string-array>
 
     <string-array name="albumBehaviour">

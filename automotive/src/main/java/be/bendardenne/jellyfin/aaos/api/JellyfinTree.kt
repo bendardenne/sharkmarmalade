@@ -23,6 +23,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PRE
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
@@ -68,6 +69,7 @@ class JellyfinTree(
 
     private companion object {
         const val SHUFFLE_TRACKS = 200
+        const val RECENT_TRACKS_SCANNED = 200
     }
 
     private val mediaItems: Cache<String, MediaItem> = CacheBuilder.newBuilder()
@@ -90,6 +92,7 @@ class JellyfinTree(
                 GENRES -> itemFactory.genres()
                 ARTISTS_AZ -> itemFactory.artistsAz()
                 ALBUMS_AZ -> itemFactory.albumsAz()
+                RECENTLY_PLAYED -> itemFactory.recentlyPlayed()
                 else -> {
                     if (id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX)) {
                         itemFactory.letterFolder(id)
@@ -124,6 +127,7 @@ class JellyfinTree(
             GENRES -> getGenres()
             ARTISTS_AZ -> getLetters(ARTISTS_AZ_PREFIX)
             ALBUMS_AZ -> getLetters(ALBUMS_AZ_PREFIX)
+            RECENTLY_PLAYED -> getRecentlyPlayedAlbums()
             else -> when {
                 id.startsWith(ARTISTS_AZ_PREFIX) ->
                     getArtistsByLetter(id.removePrefix(ARTISTS_AZ_PREFIX))
@@ -283,6 +287,28 @@ class JellyfinTree(
             enableImages = if (countOnly) false else null,
             enableTotalRecordCount = countOnly
         ).content
+
+    private suspend fun getRecentlyPlayedAlbums(): List<MediaItem> {
+        // Play dates are on tracks, not albums.
+        val tracks = jellyfinApi.libraryApi.getItems(
+            includeItemTypes = listOf(BaseItemKind.AUDIO),
+            recursive = true,
+            filters = listOf(ItemFilter.IS_PLAYED),
+            sortBy = listOf(ItemSortBy.DATE_PLAYED),
+            sortOrder = listOf(SortOrder.DESCENDING),
+            limit = RECENT_TRACKS_SCANNED,
+            enableImages = false
+        ).content.items
+
+        val albumIds = tracks.mapNotNull { it.albumId }.distinct().take(maxItemsPerPage)
+        if (albumIds.isEmpty()) {
+            return emptyList()
+        }
+
+        val albums = jellyfinApi.libraryApi.getItems(ids = albumIds).content.items
+            .associateBy { it.id }
+        return albumIds.mapNotNull { albums[it] }.map { cache(it) }
+    }
 
     private suspend fun getPlaylists(): List<MediaItem> {
         val response = jellyfinApi.libraryApi.getItems(

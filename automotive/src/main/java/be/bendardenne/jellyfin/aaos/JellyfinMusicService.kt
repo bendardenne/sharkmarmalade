@@ -61,6 +61,9 @@ class JellyfinMusicService : MediaLibraryService() {
 
                 SuspendToFutureAdapter.launchFuture { reportPlayback(player) }
             }
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
+                ShuffleStore.save(this@JellyfinMusicService, player as ExoPlayer)
+            }
         }
     }
 
@@ -150,6 +153,8 @@ class JellyfinMusicService : MediaLibraryService() {
             remove(JellyfinMediaLibrarySessionCallback.PLAYLIST_IDS_PREF)
             remove(PLAYLIST_INDEX_PREF)
             remove(PLAYLIST_TRACK_POSITION_MS_PREF)
+            remove(ShuffleStore.ENABLED_PREF)
+            remove(ShuffleStore.ORDER_PREF)
         }
     }
 

@@ -34,8 +34,8 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
-import be.bendardenne.jellyfin.aaos.api.MediaTree
 import be.bendardenne.jellyfin.aaos.api.MediaTreeFactory
+import be.bendardenne.jellyfin.aaos.api.ResilientMediaTree
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -53,9 +53,20 @@ class JellyfinMediaLibrarySessionCallback(
     private val mediaTreeFactory: MediaTreeFactory
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
+    private val connectivity: Connectivity = Connectivity(service) {
+        val failed = mediaTree.takeFailedIds()
+        if (failed.isNotEmpty()) {
+            Log.i(LOG_MARKER, "Network back, refreshing browsers")
+            subscriptions.forEach { (session, ids) ->
+                ids.filter { it in failed }
+                    .forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
+            }
+        }
+    }
+
     // Resolved on each access: the server type may change after login, so never cache the instance.
-    private val mediaTree: MediaTree
-        get() = mediaTreeFactory.getTree()
+    private val mediaTree: ResilientMediaTree =
+        ResilientMediaTree(connectivity.online) { mediaTreeFactory.getTree() }
 
     companion object {
         const val LOGIN_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.LOGIN"
@@ -92,6 +103,8 @@ class JellyfinMediaLibrarySessionCallback(
         val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(service)
         sharedPreferences.registerOnSharedPreferenceChangeListener(prefListener)
     }
+
+    fun release() = connectivity.release()
 
     /**
      * Drops all cached items and tells every subscribed/connected browser to refetch its views.

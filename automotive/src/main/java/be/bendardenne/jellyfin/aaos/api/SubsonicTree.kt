@@ -117,6 +117,7 @@ class SubsonicTree(
                 item
             }
         } catch (e: Exception) {
+            if (isNetworkError(e)) throw e
             try {
                 val albums = api.getAlbums(AlbumListType.Newest, size = 120)
                 albums.map {
@@ -125,6 +126,7 @@ class SubsonicTree(
                     item
                 }
             } catch (e2: Exception) {
+                if (isNetworkError(e2)) throw e2
                 Log.e(LOG_MARKER, "Failed to get latest albums", e2)
                 emptyList()
             }
@@ -140,6 +142,7 @@ class SubsonicTree(
                 item
             }
         } catch (e: Exception) {
+            if (isNetworkError(e)) throw e
             try {
                 val albums = api.getAlbums(AlbumListType.Random, size = 120)
                 albums.map {
@@ -148,6 +151,7 @@ class SubsonicTree(
                     item
                 }
             } catch (e2: Exception) {
+                if (isNetworkError(e2)) throw e2
                 Log.e(LOG_MARKER, "Failed to get random albums", e2)
                 emptyList()
             }
@@ -179,6 +183,7 @@ class SubsonicTree(
 
             items
         } catch (e: Exception) {
+            if (isNetworkError(e)) throw e
             Log.e(LOG_MARKER, "Failed to get favourites", e)
             emptyList()
         }
@@ -193,6 +198,7 @@ class SubsonicTree(
                 item
             }
         } catch (e: Exception) {
+            if (isNetworkError(e)) throw e
             Log.e(LOG_MARKER, "Failed to get playlists", e)
             emptyList()
         }
@@ -211,6 +217,7 @@ class SubsonicTree(
                     item
                 }
             } catch (e: Exception) {
+                if (isNetworkError(e)) throw e
                 Log.e(LOG_MARKER, "Failed to get children of $id", e)
                 emptyList()
             }
@@ -226,6 +233,7 @@ class SubsonicTree(
                     item
                 }
             } catch (e: Exception) {
+                if (isNetworkError(e)) throw e
                 Log.e(LOG_MARKER, "Failed to get children of $id", e)
                 emptyList()
             }
@@ -241,6 +249,7 @@ class SubsonicTree(
                     item
                 }
             } catch (e: Exception) {
+                if (isNetworkError(e)) throw e
                 Log.e(LOG_MARKER, "Failed to get children of $id", e)
                 emptyList()
             }
@@ -254,6 +263,7 @@ class SubsonicTree(
             val song = api.getSong(id)
             return createSongItem(song)
         } catch (e: Exception) {
+            if (isNetworkError(e)) throw e
             Log.d(LOG_MARKER, "Lookup of $id failed", e)
         }
 
@@ -261,6 +271,7 @@ class SubsonicTree(
             val album = api.getAlbum(id)
             return createAlbumItem(album)
         } catch (e: Exception) {
+            if (isNetworkError(e)) throw e
             Log.d(LOG_MARKER, "Lookup of $id failed", e)
         }
 
@@ -268,6 +279,7 @@ class SubsonicTree(
             val artist = api.getArtist(id)
             return createArtistItem(artist)
         } catch (e: Exception) {
+            if (isNetworkError(e)) throw e
             Log.d(LOG_MARKER, "Lookup of $id failed", e)
         }
 
@@ -275,6 +287,7 @@ class SubsonicTree(
             val playlist = api.getPlaylist(id)
             return createPlaylistItem(playlist)
         } catch (e: Exception) {
+            if (isNetworkError(e)) throw e
             Log.d(LOG_MARKER, "Lookup of $id failed", e)
         }
 

@@ -379,7 +379,8 @@ class SubsonicTree(
     ): MediaItem {
         val streamUrl = api.getStreamUrl(
             song.id,
-            maxBitRate = itemFactory.preferredBitrate()?.takeIf { it > 0 } ?: 0
+            // Subsonic's maxBitRate is in kbps.
+            maxBitRate = itemFactory.preferredBitrate()?.takeIf { it > 0 }?.div(1000) ?: 0
         )
 
         return itemFactory.track(

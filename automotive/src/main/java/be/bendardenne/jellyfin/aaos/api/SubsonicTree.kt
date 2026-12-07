@@ -10,6 +10,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Rating
 import androidx.media3.common.util.UnstableApi
 import be.bendardenne.jellyfin.aaos.AlbumArtContentProvider
+import be.bendardenne.jellyfin.aaos.BrowseTabs
 import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
@@ -94,12 +95,7 @@ class SubsonicTree(
 
     override suspend fun getChildren(id: String): List<MediaItem> {
         return when (id) {
-            ROOT_ID -> listOf(
-                getItem(LATEST_ALBUMS),
-                getItem(RANDOM_ALBUMS),
-                getItem(FAVOURITES),
-                getItem(PLAYLISTS)
-            )
+            ROOT_ID -> BrowseTabs.selected(context).map { getItem(it) }
             LATEST_ALBUMS -> getLatestAlbums()
             RANDOM_ALBUMS -> getRandomAlbums()
             FAVOURITES -> getFavourites()

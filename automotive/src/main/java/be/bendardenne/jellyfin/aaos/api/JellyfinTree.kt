@@ -11,6 +11,10 @@ import androidx.media3.common.Rating
 import be.bendardenne.jellyfin.aaos.BrowseTabs
 import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_PREFIX
@@ -26,6 +30,9 @@ import be.bendardenne.jellyfin.aaos.auth
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
@@ -81,8 +88,12 @@ class JellyfinTree(
                 FAVOURITES -> itemFactory.favourites()
                 PLAYLISTS -> itemFactory.playlists()
                 GENRES -> itemFactory.genres()
+                ARTISTS_AZ -> itemFactory.artistsAz()
+                ALBUMS_AZ -> itemFactory.albumsAz()
                 else -> {
-                    if (id.startsWith(GENRE_SHUFFLE_PREFIX) ||
+                    if (id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX)) {
+                        itemFactory.letterFolder(id)
+                    } else if (id.startsWith(GENRE_SHUFFLE_PREFIX) ||
                         id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX)
                     ) {
                         itemFactory.shuffle(id)
@@ -111,7 +122,15 @@ class JellyfinTree(
             FAVOURITES -> getFavourite()
             PLAYLISTS -> getPlaylists()
             GENRES -> getGenres()
+            ARTISTS_AZ -> getLetters(ARTISTS_AZ_PREFIX)
+            ALBUMS_AZ -> getLetters(ALBUMS_AZ_PREFIX)
             else -> when {
+                id.startsWith(ARTISTS_AZ_PREFIX) ->
+                    getArtistsByLetter(id.removePrefix(ARTISTS_AZ_PREFIX))
+
+                id.startsWith(ALBUMS_AZ_PREFIX) ->
+                    getAlbumsByLetter(id.removePrefix(ALBUMS_AZ_PREFIX))
+
                 id.startsWith(GENRE_SHUFFLE_PREFIX) ->
                     getGenreShuffleTracks(id.removePrefix(GENRE_SHUFFLE_PREFIX))
 
@@ -222,6 +241,48 @@ class JellyfinTree(
 
         return response.content.items.map { cache(it) }
     }
+
+    private suspend fun getLetters(prefix: String): List<MediaItem> = coroutineScope {
+        AZ_LETTERS.map { letter ->
+            async {
+                val count = nameFilters(letter).sumOf {
+                    if (prefix == ARTISTS_AZ_PREFIX) albumArtists(it, countOnly = true).totalRecordCount
+                    else albums(it, countOnly = true).totalRecordCount
+                }
+                letter.takeIf { count > 0 }
+            }
+        }.awaitAll().filterNotNull().map { getItem(prefix + it) }
+    }
+
+    private suspend fun getArtistsByLetter(letter: String): List<MediaItem> =
+        nameFilters(letter).flatMap { albumArtists(it, countOnly = false).items }.map { cache(it) }
+
+    private suspend fun getAlbumsByLetter(letter: String): List<MediaItem> =
+        nameFilters(letter).flatMap { albums(it, countOnly = false).items }.map { cache(it) }
+
+    private suspend fun albumArtists(filter: NameFilter, countOnly: Boolean) =
+        jellyfinApi.artistApi.getAlbumArtists(
+            nameStartsWith = filter.startsWith,
+            nameLessThan = filter.lessThan,
+            nameStartsWithOrGreater = filter.startsWithOrGreater,
+            sortBy = if (countOnly) null else listOf(ItemSortBy.SORT_NAME),
+            limit = if (countOnly) 1 else null,
+            enableImages = if (countOnly) false else null,
+            enableTotalRecordCount = countOnly
+        ).content
+
+    private suspend fun albums(filter: NameFilter, countOnly: Boolean) =
+        jellyfinApi.libraryApi.getItems(
+            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+            recursive = true,
+            nameStartsWith = filter.startsWith,
+            nameLessThan = filter.lessThan,
+            nameStartsWithOrGreater = filter.startsWithOrGreater,
+            sortBy = if (countOnly) null else listOf(ItemSortBy.SORT_NAME),
+            limit = if (countOnly) 1 else null,
+            enableImages = if (countOnly) false else null,
+            enableTotalRecordCount = countOnly
+        ).content
 
     private suspend fun getPlaylists(): List<MediaItem> {
         val response = jellyfinApi.libraryApi.getItems(
@@ -400,3 +461,14 @@ class JellyfinTree(
         mediaItems.invalidateAll()
     }
 }
+
+internal data class NameFilter(
+    val startsWith: String? = null,
+    val lessThan: String? = null,
+    val startsWithOrGreater: String? = null
+)
+
+// Sort names are lower case; "{" comes after "z".
+internal fun nameFilters(letter: String): List<NameFilter> =
+    if (letter == "#") listOf(NameFilter(lessThan = "a"), NameFilter(startsWithOrGreater = "{"))
+    else listOf(NameFilter(startsWith = letter.lowercase()))

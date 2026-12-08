@@ -35,6 +35,11 @@ class MediaItemFactory(private val context: Context) {
         // e.g. "GENRE_DECADE:<genre id>:1990"
         const val GENRE_DECADE_PREFIX = "GENRE_DECADE:"
         const val GENRE_DECADE_SHUFFLE_PREFIX = "GENRE_DECADE_SHUFFLE:"
+        const val ARTISTS_AZ = "ARTISTS_AZ_ID"
+        const val ALBUMS_AZ = "ALBUMS_AZ_ID"
+        // e.g. "ARTISTS_AZ:B"
+        const val ARTISTS_AZ_PREFIX = "ARTISTS_AZ:"
+        const val ALBUMS_AZ_PREFIX = "ALBUMS_AZ:"
         const val PARENT_KEY = "PARENT_KEY"
     }
 
@@ -172,6 +177,32 @@ class MediaItemFactory(private val context: Context) {
             .setMediaId(id)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    fun artistsAz(): MediaItem {
+        return folder(
+            ARTISTS_AZ, "Artists A–Z", "person", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    fun albumsAz(): MediaItem {
+        return folder(
+            ALBUMS_AZ, "Albums A–Z", "album", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    fun letterFolder(id: String): MediaItem {
+        val isArtists = id.startsWith(ARTISTS_AZ_PREFIX)
+        return folder(
+            id,
+            id.removePrefix(if (isArtists) ARTISTS_AZ_PREFIX else ALBUMS_AZ_PREFIX),
+            null,
+            if (isArtists) MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS else MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
     }
 
     fun favourites(): MediaItem {

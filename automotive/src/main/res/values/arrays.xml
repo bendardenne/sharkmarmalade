@@ -25,6 +25,8 @@
         <item>Favourites</item>
         <item>Playlists</item>
         <item>Genres</item>
+        <item>Artists A–Z</item>
+        <item>Albums A–Z</item>
     </string-array>
 
     <string-array name="tabViewValues">
@@ -34,6 +36,8 @@
         <item>favourites</item>
         <item>playlists</item>
         <item>genres</item>
+        <item>artists_az</item>
+        <item>albums_az</item>
     </string-array>
 
     <string-array name="albumBehaviour">

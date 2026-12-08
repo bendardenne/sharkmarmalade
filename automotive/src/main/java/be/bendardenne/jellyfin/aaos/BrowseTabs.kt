@@ -2,6 +2,8 @@ package be.bendardenne.jellyfin.aaos
 
 import android.content.Context
 import androidx.preference.PreferenceManager
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
@@ -19,6 +21,8 @@ object BrowseTabs {
         "favourites" to FAVOURITES,
         "playlists" to PLAYLISTS,
         "genres" to GENRES,
+        "artists_az" to ARTISTS_AZ,
+        "albums_az" to ALBUMS_AZ,
     )
 
     // Same as the defaults in preferences.xml.

@@ -13,6 +13,10 @@ import be.bendardenne.jellyfin.aaos.AlbumArtContentProvider
 import be.bendardenne.jellyfin.aaos.BrowseTabs
 import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_PREFIX
@@ -83,6 +87,8 @@ class SubsonicTree(
     override fun evictCache() {
         mediaItems.invalidateAll()
         lastGenreAlbums = null
+        artistLetters = null
+        albumLetters = null
     }
 
     override suspend fun getItem(id: String): MediaItem {
@@ -96,7 +102,12 @@ class SubsonicTree(
             FAVOURITES -> itemFactory.favourites()
             PLAYLISTS -> itemFactory.playlists()
             GENRES -> itemFactory.genres()
+            ARTISTS_AZ -> itemFactory.artistsAz()
+            ALBUMS_AZ -> itemFactory.albumsAz()
             else -> when {
+                id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX) ->
+                    itemFactory.letterFolder(id)
+
                 id.startsWith(GENRE_PREFIX) -> itemFactory.genre(id, id.removePrefix(GENRE_PREFIX))
                 id.startsWith(GENRE_SHUFFLE_PREFIX) -> itemFactory.shuffle(id)
                 id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX) -> itemFactory.shuffle(id)
@@ -123,7 +134,15 @@ class SubsonicTree(
             FAVOURITES -> getFavourites()
             PLAYLISTS -> getPlaylists()
             GENRES -> getGenres()
+            ARTISTS_AZ -> getLetters(ARTISTS_AZ_PREFIX) { loadArtistLetters() }
+            ALBUMS_AZ -> getLetters(ALBUMS_AZ_PREFIX) { loadAlbumLetters() }
             else -> when {
+                id.startsWith(ARTISTS_AZ_PREFIX) ->
+                    getLetter(id.removePrefix(ARTISTS_AZ_PREFIX)) { artistLetters ?: loadArtistLetters() }
+
+                id.startsWith(ALBUMS_AZ_PREFIX) ->
+                    getLetter(id.removePrefix(ALBUMS_AZ_PREFIX)) { albumLetters ?: loadAlbumLetters() }
+
                 id.startsWith(GENRE_PREFIX) -> getGenreChildren(id.removePrefix(GENRE_PREFIX))
                 id.startsWith(GENRE_SHUFFLE_PREFIX) ->
                     getGenreShuffleTracks(id.removePrefix(GENRE_SHUFFLE_PREFIX + GENRE_PREFIX))
@@ -280,6 +299,53 @@ class SubsonicTree(
                 emptyList()
             }
         }
+
+    // Loaded when Artists or Albums A–Z opens, reused by its letter pages.
+    @Volatile
+    private var artistLetters: Map<String, List<MediaItem>>? = null
+
+    @Volatile
+    private var albumLetters: Map<String, List<MediaItem>>? = null
+
+    private suspend fun loadArtistLetters(): Map<String, List<MediaItem>> =
+        api.getArtists().index
+            .filter { it.artists.isNotEmpty() }
+            .associate { index -> index.name to index.artists.map { createArtistItem(it) } }
+            .also { artistLetters = it }
+
+    private suspend fun loadAlbumLetters(): Map<String, List<MediaItem>> {
+        val byLetter = getAllAlbums(AlbumListType.AlphabeticalByName)
+            .groupBy { azLetter(albumSortKey(it)) }
+        return AZ_LETTERS.filter { it in byLetter }
+            .associateWith { letter ->
+                byLetter.getValue(letter).sortedBy(::albumSortKey).map { createAlbumItem(it) }
+            }
+            .also { albumLetters = it }
+    }
+
+    private suspend fun getLetters(
+        prefix: String,
+        load: suspend () -> Map<String, List<MediaItem>>
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        try {
+            load().keys.map { getItem(prefix + it) }
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Failed to get the letters of $prefix", e)
+            emptyList()
+        }
+    }
+
+    private suspend fun getLetter(
+        letter: String,
+        letters: suspend () -> Map<String, List<MediaItem>>
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        try {
+            letters()[letter].orEmpty().onEach { mediaItems.put(it.mediaId, it) }
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Failed to get the items under $letter", e)
+            emptyList()
+        }
+    }
 
     private suspend fun getAllAlbums(type: AlbumListType): List<Album> {
         val albums = mutableListOf<Album>()

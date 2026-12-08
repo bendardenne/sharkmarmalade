@@ -32,8 +32,19 @@ class VoicePlanner(private val backend: VoiceSearchBackend) {
 
         val genres = decadeReadings.filter { !it.isDecadeOnly }.map { r -> async { bestGenre(r, ::cached) } }
 
-        val ranked = named.map { r -> async { VoiceRanker.rank(r, cached(r.name, r.focus).await(), true) } }
-            .awaitAll()
+        // An exact genre name wins ("play jazz").
+        val exactGenre = readings.first()
+            .takeIf { it.focus == VoiceFocus.ANY && it.artist == null && it.decade == null }
+            ?.let { r ->
+                async {
+                    VoiceRanker.rank(r, cached(r.name, VoiceFocus.GENRE).await(), true)
+                        ?.takeIf { it.score == VoiceRanker.EXACT }
+                }
+            }
+
+        val rankedSearches = named.map { r -> async { VoiceRanker.rank(r, cached(r.name, r.focus).await(), true) } }
+        exactGenre?.await()?.let { return@coroutineScope it.plan }
+        val ranked = rankedSearches.awaitAll()
         val first = VoiceRanker.best(ranked)
 
         // Retry with the longest word ("hip hop" misses "Hip-Hop") where that could still win.
@@ -75,7 +86,7 @@ class VoicePlanner(private val backend: VoiceSearchBackend) {
     private suspend fun search(term: String, focus: VoiceFocus): List<VoiceCandidate> =
         coroutineScope {
             val kinds = when (focus) {
-                // Genres only when asked for.
+                // Genres are searched separately.
                 VoiceFocus.ANY -> listOf(VoiceFocus.PLAYLIST, VoiceFocus.ARTIST, VoiceFocus.ALBUM, VoiceFocus.TRACK)
                 VoiceFocus.FAVOURITES -> emptyList()
                 else -> listOf(focus)

@@ -507,7 +507,8 @@ class VoiceQueryTest {
         assertEquals(VoiceRequest("chrome hearts", VoiceFocus.ARTIST), parse("songs by chrome hearts"))
         assertEquals(VoiceRequest("chrome hearts", VoiceFocus.ARTIST), parse("the artist chrome hearts"))
         assertEquals(VoiceRequest("queen", VoiceFocus.ARTIST), VoiceQueryParser.parse("queen songs"))
-        assertEquals(VoiceRequest("queen", VoiceFocus.ARTIST), VoiceQueryParser.parse("some queen music"))
+        assertEquals(VoiceRequest("queen", VoiceFocus.ANY), VoiceQueryParser.parse("some queen music"))
+        assertEquals("", VoiceQueryParser.parse("some tracks").name)
         assertEquals(
             VoiceRequest("radiohead", VoiceFocus.ARTIST), VoiceQueryParser.parse("something by radiohead")
         )

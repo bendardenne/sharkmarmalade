@@ -38,7 +38,9 @@ object VoiceQueryParser {
         Regex("""^(?:the\s+)?(?:artist|band)\s+(.+)$""") to VoiceFocus.ARTIST,
         Regex("""^(?:(?:some|all)\s+)?(?:music|songs|tracks)\s+(?:by|from)\s+(.+)$""") to VoiceFocus.ARTIST,
         Regex("""^(?:something|anything)\s+(?:by|from)\s+(.+)$""") to VoiceFocus.ARTIST,
-        Regex("""^(?:some\s+)?(.+?)\s+(?:music|songs|tracks)$""") to VoiceFocus.ARTIST,
+        Regex("""^(?:some\s+)?(.+?)\s+(?:songs|tracks)$""") to VoiceFocus.ARTIST,
+        Regex("""^(?:some\s+)?(.+?)\s+music$""") to VoiceFocus.ANY,
+        Regex("""^some\s+(.+)$""") to VoiceFocus.ANY,
     )
 
     private val FAVOURITES = Regex(
@@ -46,7 +48,8 @@ object VoiceQueryParser {
     )
 
     private val GENERIC = setOf(
-        "music", "some music", "my music", "songs", "some songs", "my songs", "something",
+        "music", "some music", "my music", "songs", "some songs", "my songs", "tracks", "some tracks",
+        "my tracks", "something",
         "anything", "my library",
     )
 
@@ -183,11 +186,12 @@ object VoiceQueryParser {
     private fun textReadings(text: String, focus: VoiceFocus, shuffle: Boolean): List<VoiceRequest> {
         val result = mutableListOf<VoiceRequest>()
         for ((pattern, patternFocus) in FOCUS_PATTERNS) {
-            if (focus != VoiceFocus.ANY && focus != patternFocus) continue
+            if (focus != VoiceFocus.ANY && patternFocus != VoiceFocus.ANY && focus != patternFocus) continue
             val match = pattern.matchEntire(text) ?: continue
             val name = match.groupValues[1].trim()
             if (name.isEmpty()) continue
-            val request = VoiceRequest(name, patternFocus, shuffle = shuffle)
+            val requestFocus = if (patternFocus == VoiceFocus.ANY) focus else patternFocus
+            val request = VoiceRequest(name, requestFocus, shuffle = shuffle)
             result += splitByArtist(request)
             result += request
             break

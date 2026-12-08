@@ -58,7 +58,6 @@ class SubsonicVoiceBackend(
                     }
 
                 VoiceFocus.GENRE -> allGenres().filter { contains(it.name, term) }
-                    .take(SEARCH_LIMIT)
                     .map { VoiceCandidate(it.name, VoiceFocus.GENRE, it.name) }
 
                 VoiceFocus.ANY, VoiceFocus.FAVOURITES -> emptyList()

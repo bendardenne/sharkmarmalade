@@ -121,11 +121,81 @@ class VoicePlannerTest {
     }
 
     @Test
-    fun genresAreOnlySearchedWhenAskedFor() {
-        val backend = FakeBackend(listOf(genre("Jazz")))
-        val result = runBlocking { VoicePlanner(backend).findPlan(VoiceQueryParser.readings("jazz")) }
-        assertNull(result)
-        assertTrue(backend.searches.none { it.second == VoiceFocus.GENRE })
+    fun exactGenreWinsWithoutAHint() {
+        val library = listOf(
+            VoiceCandidate("ar", VoiceFocus.ARTIST, "Jazz Addixx"),
+            track("t", "Jazz Police", "al"),
+            genre("Jazz"),
+        )
+        assertEquals(VoicePlan.Genre("Jazz"), plan("jazz", library))
+    }
+
+    @Test
+    fun exactGenreBeatsAnExactAlbum() {
+        assertEquals(VoicePlan.Genre("Blues"), plan("blues", listOf(album("al", "Blues"), genre("Blues"))))
+    }
+
+    @Test
+    fun partialGenreDoesNotWin() {
+        val library = listOf(genre("Jazz"), track("t", "Jazz Police", "al"))
+        assertEquals(VoicePlan.Track("t", "al", false), plan("jazz police", library))
+    }
+
+    @Test
+    fun focusExtraBeatsTheExactGenre() {
+        val library = listOf(album("al", "Blues"), genre("Blues"))
+        val readings = VoiceQueryParser.readings(
+            "blues", focusExtra = MediaStore.Audio.Albums.ENTRY_CONTENT_TYPE, albumExtra = "Blues",
+        )
+        val result = runBlocking { VoicePlanner(FakeBackend(library)).findPlan(readings) }
+        assertEquals(VoicePlan.Album("al", null, false), result)
+    }
+
+    @Test
+    fun artistHintBeatsTheExactGenre() {
+        val library = listOf(VoiceCandidate("ar", VoiceFocus.ARTIST, "Jazz"), genre("Jazz"))
+        assertEquals(VoicePlan.Artist("ar"), plan("the artist jazz", library))
+    }
+
+    @Test
+    fun genreWithMusicOrSome() {
+        val library = listOf(VoiceCandidate("ar", VoiceFocus.ARTIST, "Jazz Addixx"), genre("Jazz"))
+        assertEquals(VoicePlan.Genre("Jazz"), plan("jazz music", library))
+        assertEquals(VoicePlan.Genre("Jazz"), plan("some jazz", library))
+    }
+
+    @Test
+    fun someIsPartOfAnAlbumName() {
+        val library = listOf(album("al", "Some Girls"), VoiceCandidate("ar", VoiceFocus.ARTIST, "Girls"))
+        assertEquals(VoicePlan.Album("al", null, false), plan("some girls", library))
+    }
+
+    @Test
+    fun someArtist() {
+        val library = listOf(VoiceCandidate("ar", VoiceFocus.ARTIST, "Metallica"))
+        assertEquals(VoicePlan.Artist("ar"), plan("some metallica", library))
+    }
+
+    @Test
+    fun artistSongsIsTheArtistNotTheSelfTitledAlbum() {
+        val library = listOf(
+            VoiceCandidate("ar", VoiceFocus.ARTIST, "Black Sabbath"),
+            album("al", "Black Sabbath", "Black Sabbath"),
+            track("t", "Black Sabbath", "al", "Black Sabbath"),
+        )
+        assertEquals(VoicePlan.Artist("ar"), plan("black sabbath songs", library))
+    }
+
+    @Test
+    fun decadeBeatsAGenreNamedLikeIt() {
+        assertEquals(VoicePlan.Decade(1980), plan("the 80s", listOf(genre("80s"))))
+    }
+
+    @Test
+    fun hintsBeatTheExactGenre() {
+        val library = listOf(genre("Jazz"), track("t", "Jazz", "al", artist = "Someone"))
+        assertEquals(VoicePlan.Track("t", "al", false), plan("the song jazz", library))
+        assertEquals(VoicePlan.Track("t", "al", false), plan("jazz by someone", library))
     }
 
     @Test

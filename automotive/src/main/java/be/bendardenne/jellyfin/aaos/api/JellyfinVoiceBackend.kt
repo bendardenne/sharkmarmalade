@@ -26,6 +26,7 @@ class JellyfinVoiceBackend(
 
     companion object {
         private const val SEARCH_LIMIT = 15
+        private const val GENRE_SEARCH_LIMIT = 100
     }
 
     override suspend fun search(term: String, kind: VoiceFocus): List<VoiceCandidate> =
@@ -62,7 +63,7 @@ class JellyfinVoiceBackend(
             queryParameters = mapOf(
                 "searchTerm" to term,
                 "includeItemTypes" to listOf(BaseItemKind.AUDIO),
-                "limit" to SEARCH_LIMIT,
+                "limit" to GENRE_SEARCH_LIMIT,
                 "enableImages" to false,
             )
         ).content.items.mapNotNull { it.toCandidate() }

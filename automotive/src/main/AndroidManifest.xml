@@ -26,6 +26,13 @@
         android:name="android.permission.MANAGE_ACCOUNTS"
         android:maxSdkVersion="22" />
 
+    <!-- Lets Media3 trust the voice assistant. -->
+    <queries>
+        <intent>
+            <action android:name="android.service.voice.VoiceInteractionService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".SharkMarmaladeApplication"
         android:allowBackup="true"

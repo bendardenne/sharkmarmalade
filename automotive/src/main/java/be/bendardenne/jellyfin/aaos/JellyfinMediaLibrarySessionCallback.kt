@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.concurrent.futures.SuspendToFutureAdapter
 import androidx.core.content.edit
+import androidx.media3.common.C
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -31,6 +32,10 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parseInList
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.parsePlayAll
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.InList
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.PlayAll
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
@@ -52,6 +57,8 @@ class JellyfinMediaLibrarySessionCallback(
     private val accountManager: JellyfinAccountManager,
     private val mediaTreeFactory: MediaTreeFactory
 ) : MediaLibraryService.MediaLibrarySession.Callback {
+
+    private val itemFactory = MediaItemFactory(service)
 
     // Resolved on each access: the server type may change after login, so never cache the instance.
     private val mediaTree: MediaTree
@@ -186,8 +193,20 @@ class JellyfinMediaLibrarySessionCallback(
         }
 
         return SuspendToFutureAdapter.launchFuture {
-            LibraryResult.ofItemList(mediaTree.getChildren(parentId), params)
+            LibraryResult.ofItemList(browseChildren(parentId), params)
         }
+    }
+
+    private suspend fun browseChildren(id: String): List<MediaItem> {
+        val type = mediaTree.getItem(id).mediaMetadata.mediaType
+        val children = mediaTree.getChildren(id)
+        if (type != MediaMetadata.MEDIA_TYPE_ALBUM && type != MediaMetadata.MEDIA_TYPE_PLAYLIST) {
+            return children
+        }
+        val tracks = children.mapIndexed { index, track ->
+            track.buildUpon().setMediaId(InList(id, index, track.mediaId).mediaId).build()
+        }
+        return listOf(itemFactory.playAllRow(PlayAll(id, false)), itemFactory.playAllRow(PlayAll(id, true))) + tracks
     }
 
     private fun authenticationExtras(): Bundle {
@@ -220,7 +239,11 @@ class JellyfinMediaLibrarySessionCallback(
         Log.i(LOG_MARKER, "onGetItem $mediaId")
         return SuspendToFutureAdapter.launchFuture {
             LibraryResult.ofItem(
-                mediaTree.getItem(mediaId),
+                parsePlayAll(mediaId)?.let { itemFactory.playAllRow(it) }
+                    ?: parseInList(mediaId)?.let {
+                        mediaTree.getItem(it.trackId).buildUpon().setMediaId(mediaId).build()
+                    }
+                    ?: mediaTree.getItem(mediaId),
                 null
             )
         }
@@ -244,6 +267,35 @@ class JellyfinMediaLibrarySessionCallback(
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         Log.i(LOG_MARKER, "onSetMediaItems $mediaItems")
         return SuspendToFutureAdapter.launchFuture {
+            val playAll = mediaItems.singleOrNull()?.let { parsePlayAll(it.mediaId) }
+            if (playAll != null) {
+                val tracks = resolveMediaItems(mediaTree.getChildren(playAll.parentId))
+                // Fail rather than replace the current queue with nothing.
+                check(tracks.isNotEmpty()) { "No tracks to play in ${playAll.parentId}" }
+                mediaSession.player.shuffleModeEnabled = playAll.shuffle
+                mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
+                savePlaylist(tracks)
+                // INDEX_UNSET starts at the first track of the shuffled order.
+                val start = if (playAll.shuffle) C.INDEX_UNSET else 0
+                return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, C.TIME_UNSET)
+            }
+
+            // A tapped track row queues its whole list.
+            val inList = mediaItems.singleOrNull()?.let { parseInList(it.mediaId) }
+            if (inList != null) {
+                var tracks = resolveMediaItems(mediaTree.getChildren(inList.parentId))
+                var start = inList.index.takeIf { tracks.getOrNull(it)?.mediaId == inList.trackId }
+                    ?: tracks.indexOfFirst { it.mediaId == inList.trackId }
+                // Track gone from the list: play it alone.
+                if (start < 0) {
+                    tracks = resolveMediaItems(listOf(MediaItem.Builder().setMediaId(inList.trackId).build()))
+                    start = 0
+                }
+                check(tracks.isNotEmpty()) { "No tracks to play for ${inList.trackId}" }
+                savePlaylist(tracks)
+                return@launchFuture MediaSession.MediaItemsWithStartPosition(tracks, start, startPositionMs)
+            }
+
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
                 val resolvedItems = expandSingleItem(singleItem)
@@ -299,8 +351,12 @@ class JellyfinMediaLibrarySessionCallback(
         val playlist = mutableListOf<MediaItem>()
 
         mediaItems.forEach {
+            parsePlayAll(it.mediaId)?.let { playAll ->
+                resolveMediaItems(mediaTree.getChildren(playAll.parentId)).forEach(playlist::add)
+                return@forEach
+            }
             // We need to call getItem to resolve the full item: the provided MediaItem only has an ID.
-            val item = mediaTree.getItem(it.mediaId)
+            val item = mediaTree.getItem(parseInList(it.mediaId)?.trackId ?: it.mediaId)
             // If the item is an album or playlist, get its children and add them to the playlist.
             // Albums and playlists are "immediately playable" items, that actually load their
             // children (tracks).
@@ -422,7 +478,7 @@ class JellyfinMediaLibrarySessionCallback(
         }
 
         return SuspendToFutureAdapter.launchFuture {
-            mediaTree.setRating(mediaId, rating)
+            mediaTree.setRating(parseInList(mediaId)?.trackId ?: mediaId, rating)
             SessionResult(SessionResult.RESULT_SUCCESS)
         }
     }

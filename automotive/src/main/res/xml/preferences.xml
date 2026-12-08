@@ -12,6 +12,41 @@
             />
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="@string/tabs">
+        <DropDownPreference
+            android:key="tab_1"
+            android:title="@string/tab_1"
+            android:entries="@array/tabView"
+            android:entryValues="@array/tabViewValues"
+            android:summary="%s"
+            android:defaultValue="latest"
+            />
+        <DropDownPreference
+            android:key="tab_2"
+            android:title="@string/tab_2"
+            android:entries="@array/tabView"
+            android:entryValues="@array/tabViewValues"
+            android:summary="%s"
+            android:defaultValue="random"
+            />
+        <DropDownPreference
+            android:key="tab_3"
+            android:title="@string/tab_3"
+            android:entries="@array/tabView"
+            android:entryValues="@array/tabViewValues"
+            android:summary="%s"
+            android:defaultValue="favourites"
+            />
+        <DropDownPreference
+            android:key="tab_4"
+            android:title="@string/tab_4"
+            android:entries="@array/tabView"
+            android:entryValues="@array/tabViewValues"
+            android:summary="%s"
+            android:defaultValue="playlists"
+            />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="@string/playback">
         <DropDownPreference
             android:key="bitrate"

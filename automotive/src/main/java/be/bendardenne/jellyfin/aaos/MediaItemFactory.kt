@@ -30,6 +30,11 @@ class MediaItemFactory(private val context: Context) {
         const val RANDOM_ALBUMS = "RANDOM_ALBUMS_ID"
         const val FAVOURITES = "FAVOURITES_ID"
         const val PLAYLISTS = "PLAYLISTS_ID"
+        const val GENRES = "GENRES_ID"
+        const val GENRE_SHUFFLE_PREFIX = "GENRE_SHUFFLE:"
+        // e.g. "GENRE_DECADE:<genre id>:1990"
+        const val GENRE_DECADE_PREFIX = "GENRE_DECADE:"
+        const val GENRE_DECADE_SHUFFLE_PREFIX = "GENRE_DECADE_SHUFFLE:"
         const val PARENT_KEY = "PARENT_KEY"
     }
 
@@ -82,6 +87,85 @@ class MediaItemFactory(private val context: Context) {
             .setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/$icon".toUri())
             .setExtras(extras)
             .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    private fun folder(
+        id: String,
+        title: String,
+        icon: String?,
+        mediaType: Int,
+        browsableStyle: Int?,
+        playableStyle: Int?,
+        extras: Bundle = Bundle()
+    ): MediaItem {
+        if (playableStyle != null) {
+            extras.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, playableStyle)
+        }
+        if (browsableStyle != null) {
+            extras.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, browsableStyle)
+        }
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setIsBrowsable(true)
+            .setIsPlayable(false)
+            .setExtras(extras)
+            .setMediaType(mediaType)
+
+        if (icon != null) {
+            metadata.setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/$icon".toUri())
+        }
+
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(metadata.build())
+            .build()
+    }
+
+    fun genres(): MediaItem {
+        return folder(
+            GENRES, "Genres", "genres", MediaMetadata.MEDIA_TYPE_FOLDER_GENRES,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    fun genre(id: String, name: String?): MediaItem {
+        return folder(
+            id, name ?: "", null, MediaMetadata.MEDIA_TYPE_GENRE,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+    }
+
+    fun genreDecade(id: String, decade: Int): MediaItem {
+        val extras = groupExtras(context.getString(R.string.decades))
+        extras.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+
+        return folder(
+            id, "${decade}s", null, MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            extras
+        )
+    }
+
+    fun shuffle(id: String): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle("Shuffle")
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/shuffle".toUri())
+            // A playlist, so playing it plays its children.
+            .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
             .build()
 
         return MediaItem.Builder()

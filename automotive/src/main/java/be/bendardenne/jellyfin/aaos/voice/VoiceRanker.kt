@@ -19,7 +19,8 @@ sealed interface VoicePlan {
     data class Album(val id: String, val startTrackId: String?, override val shuffle: Boolean) : VoicePlan
     data class Artist(val id: String) : VoicePlan { override val shuffle = true }
     data class Track(val id: String, val albumId: String?, override val shuffle: Boolean) : VoicePlan
-    data class Genre(val id: String) : VoicePlan { override val shuffle = true }
+    data class Genre(val id: String, val decade: Int? = null) : VoicePlan { override val shuffle = true }
+    data class Decade(val decade: Int) : VoicePlan { override val shuffle = true }
     data class Favourites(override val shuffle: Boolean) : VoicePlan
 }
 
@@ -72,11 +73,15 @@ object VoiceRanker {
             VoiceFocus.ARTIST -> VoicePlan.Artist(chosen.id)
             VoiceFocus.ALBUM -> VoicePlan.Album(chosen.id, null, request.shuffle)
             VoiceFocus.TRACK -> VoicePlan.Track(chosen.id, chosen.albumId, request.shuffle)
-            VoiceFocus.GENRE -> VoicePlan.Genre(chosen.id)
+            VoiceFocus.GENRE -> VoicePlan.Genre(chosen.id, request.decade)
             VoiceFocus.ANY, VoiceFocus.FAVOURITES -> return null
         }
         return RankedPlan(plan, best, coverage)
     }
+
+    /** An exact name match, else the decade plan, else a partial name match. */
+    fun preferExact(named: RankedPlan?, decade: VoicePlan?): VoicePlan? =
+        named?.takeIf { it.score == EXACT }?.plan ?: decade ?: named?.plan
 
     /** How much of what was said a reading accounts for. */
     fun coverage(request: VoiceRequest): Int =

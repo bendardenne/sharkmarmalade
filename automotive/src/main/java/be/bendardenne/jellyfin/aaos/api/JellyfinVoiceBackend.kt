@@ -93,8 +93,13 @@ class JellyfinVoiceBackend(
     override suspend fun artistTracks(artistId: String, limit: Int): List<MediaItem> =
         queryTracks(limit, artistIds = listOf(artistId.toUUID()))
 
-    override suspend fun genreTracks(genreId: String, limit: Int): List<MediaItem> =
-        queryTracks(limit, genreIds = listOf(genreId.toUUID()))
+    override suspend fun genreTracks(genreId: String, limit: Int, decade: Int?): List<MediaItem> =
+        queryTracks(limit, genreIds = listOf(genreId.toUUID()), years = decade?.let(::decadeYears))
+
+    override suspend fun decadeTracks(decade: Int, limit: Int): List<MediaItem> =
+        queryTracks(limit, years = decadeYears(decade))
+
+    private fun decadeYears(decade: Int) = (decade..decade + 9).toList()
 
     override suspend fun randomTracks(limit: Int): List<MediaItem> = queryTracks(limit)
 
@@ -102,12 +107,14 @@ class JellyfinVoiceBackend(
         limit: Int,
         artistIds: List<UUID>? = null,
         genreIds: List<UUID>? = null,
+        years: List<Int>? = null,
     ): List<MediaItem> = withContext(Dispatchers.IO) {
         api.libraryApi.getItems(
             recursive = true,
             includeItemTypes = listOf(BaseItemKind.AUDIO),
             artistIds = artistIds,
             genreIds = genreIds,
+            years = years,
             sortBy = listOf(ItemSortBy.RANDOM),
             limit = limit,
         ).content.items.map(toItem)

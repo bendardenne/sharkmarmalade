@@ -42,7 +42,7 @@ class VoiceSearch(
         Log.i(LOG_MARKER, "Voice query '${item.requestMetadata.searchQuery}' " +
                 "extras=${item.requestMetadata.extras} -> $readings")
         val first = readings.first()
-        if (first.name.isBlank()) return VoiceOutcome.Unspecified(first.shuffle)
+        if (first.name.isBlank() && !first.isDecadeOnly) return VoiceOutcome.Unspecified(first.shuffle)
 
         val planner = VoicePlanner(backend)
         val plan = if (first.focus == VoiceFocus.FAVOURITES) VoicePlan.Favourites(first.shuffle)
@@ -84,7 +84,8 @@ class VoiceSearch(
         }
         is VoicePlan.Favourites -> queue(tree.getChildren(FAVOURITES), null, plan.shuffle)
         is VoicePlan.Artist -> queue(backend.artistTracks(plan.id, MAX_TRACKS), null, true)
-        is VoicePlan.Genre -> queue(backend.genreTracks(plan.id, MAX_TRACKS), null, true)
+        is VoicePlan.Genre -> queue(backend.genreTracks(plan.id, MAX_TRACKS, plan.decade), null, true)
+        is VoicePlan.Decade -> queue(backend.decadeTracks(plan.decade, MAX_TRACKS), null, true)
     }
 
     /** The playable [tracks], from [startId] if present (even when shuffling). */

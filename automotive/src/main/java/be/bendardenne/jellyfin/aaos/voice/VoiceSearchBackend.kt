@@ -15,7 +15,10 @@ interface VoiceSearchBackend {
     /** The limited track lists are in random order. */
     suspend fun artistTracks(artistId: String, limit: Int): List<MediaItem>
 
-    suspend fun genreTracks(genreId: String, limit: Int): List<MediaItem>
+    /** [decade]: its first year, e.g. 1990. */
+    suspend fun genreTracks(genreId: String, limit: Int, decade: Int?): List<MediaItem>
+
+    suspend fun decadeTracks(decade: Int, limit: Int): List<MediaItem>
 
     suspend fun randomTracks(limit: Int): List<MediaItem>
 }

@@ -525,4 +525,194 @@ class VoiceQueryTest {
         assertEquals(7, VoiceRanker.coverage(VoiceRequest("stand", artist = "me")))
         assertEquals(11, VoiceRanker.coverage(VoiceRequest("stand by me")))
     }
+
+    private fun decadeReadings(query: String, appLabel: String? = null) =
+        VoiceQueryParser.readings(query, appLabel = appLabel).filter { it.decade != null }
+
+    private fun genreIn(genre: String, decade: Int, shuffle: Boolean = false) =
+        VoiceRequest(genre, VoiceFocus.GENRE, shuffle = shuffle, decade = decade)
+
+    private fun wholeDecade(decade: Int, shuffle: Boolean = false) =
+        VoiceRequest("", VoiceFocus.ANY, shuffle = shuffle, decade = decade)
+
+    @Test
+    fun decadeOf_tokens() {
+        val expected = mapOf(
+            "90s" to 1990, "'90s" to 1990, "’90s" to 1990, "90's" to 1990, "1990s" to 1990,
+            "1990's" to 1990, "nineties" to 1990, "nineteen nineties" to 1990,
+            "50s" to 1950, "60s" to 1960, "70s" to 1970, "80s" to 1980, "eighties" to 1980,
+            "fifties" to 1950, "1960s" to 1960, "30s" to 1930, "40s" to 1940,
+            "00s" to 2000, "2000s" to 2000, "two thousands" to 2000, "noughties" to 2000,
+            "aughts" to 2000, "10s" to 2010, "2010s" to 2010, "twenty tens" to 2010,
+            "20s" to 2020, "2020s" to 2020,
+        )
+        for ((token, decade) in expected) assertEquals(token, decade, VoiceQueryParser.decadeOf(token))
+    }
+
+    @Test
+    fun decadeOf_yearsAndNumbersAreNotDecades() {
+        for (token in listOf("1975", "1999", "1990", "69", "'69", "59", "90", "95s", "2001", "tens")) {
+            assertNull(token, VoiceQueryParser.decadeOf(token))
+        }
+    }
+
+    @Test
+    fun decade_prefixGenre() {
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("90s rock"))
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("'90s rock"))
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("nineties rock"))
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("the nineteen nineties rock"))
+        assertEquals(listOf(genreIn("hip hop", 1990)), decadeReadings("some 1990s hip hop"))
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("90s rock music"))
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("some 90s rock songs"))
+        assertEquals(listOf(genreIn("hip hop", 2000)), decadeReadings("2000s hip hop"))
+        assertEquals(listOf(genreIn("pop", 2000)), decadeReadings("noughties pop"))
+        assertEquals(listOf(genreIn("indie", 2010)), decadeReadings("twenty tens indie"))
+        assertEquals(listOf(genreIn("jazz", 1950)), decadeReadings("50s jazz"))
+    }
+
+    @Test
+    fun decade_suffixGenre() {
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("rock from the 90s"))
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("rock music from the nineties"))
+        assertEquals(listOf(genreIn("hip hop", 2000)), decadeReadings("hip hop of the 2000s"))
+        assertEquals(listOf(genreIn("pop", 2000)), decadeReadings("pop from the two thousands"))
+        assertEquals(listOf(genreIn("rock", 2000)), decadeReadings("some rock songs from the aughts"))
+        assertEquals(listOf(genreIn("indie", 2010)), decadeReadings("indie from the 2010s"))
+        assertEquals(listOf(genreIn("country", 1970)), decadeReadings("country from 1970s"))
+    }
+
+    @Test
+    fun decade_wholeDecade() {
+        for (q in listOf(
+            "some 80s music", "80s music", "music from the 80s", "the 80s", "80s", "the eighties",
+            "songs from the 80s", "something from the 80s", "80s hits", "from the 80s",
+        )) {
+            assertEquals(q, listOf(wholeDecade(1980)), decadeReadings(q))
+        }
+        assertEquals(listOf(wholeDecade(1990)), decadeReadings("90s"))
+        assertEquals(listOf(wholeDecade(2010)), decadeReadings("songs from the twenty tens"))
+    }
+
+    @Test
+    fun decade_isTheMostLikelyReading() {
+        assertEquals(genreIn("rock", 1990), parse("90s rock"))
+        val r = parse("the 80s")
+        assertTrue(r.isDecadeOnly)
+        assertEquals(1980, r.decade)
+        assertFalse(VoiceRequest("").isDecadeOnly)
+        assertFalse(genreIn("rock", 1990).isDecadeOnly)
+    }
+
+    @Test
+    fun decade_keepsTheLiteralReadings() {
+        assertTrue(VoiceQueryParser.readings("90s rock").contains(VoiceRequest("90s rock")))
+        assertTrue(VoiceQueryParser.readings("the 80s").contains(VoiceRequest("the 80s")))
+        assertTrue(VoiceQueryParser.readings("90s").contains(VoiceRequest("90s")))
+        val all = VoiceQueryParser.readings("music from the 80s")
+        assertTrue(all.contains(VoiceRequest("music from the 80s")))
+        assertTrue(all.contains(VoiceRequest("the 80s", VoiceFocus.ARTIST)))
+    }
+
+    @Test
+    fun decade_onShuffle() {
+        assertEquals(listOf(genreIn("rock", 1990, shuffle = true)), decadeReadings("90s rock on shuffle"))
+        assertEquals(listOf(genreIn("rock", 1990, shuffle = true)), decadeReadings("shuffle 90s rock"))
+        assertEquals(listOf(wholeDecade(1980, shuffle = true)), decadeReadings("the 80s on shuffle"))
+    }
+
+    @Test
+    fun decade_appLabel() {
+        assertEquals(listOf(genreIn("rock", 1990)), decadeReadings("90s rock on shark marmalade", "Shark Marmalade"))
+        assertEquals(
+            listOf(wholeDecade(1980, shuffle = true)),
+            decadeReadings("music from the 80s on sharkmarmalade on shuffle", "Shark Marmalade"),
+        )
+        assertEquals(
+            listOf(genreIn("rock", 1990, shuffle = true)),
+            decadeReadings("rock from the 90s on shuffle on shark marmalade", "Shark Marmalade"),
+        )
+    }
+
+    @Test
+    fun decade_notForNames() {
+        for (q in listOf(
+            "summer of 69", "summer of '69", "the 1975", "1975", "1999", "the 59 sound",
+            "1990", "nevermore", "hip-hop vibes",
+        )) {
+            assertEquals(q, emptyList<VoiceRequest>(), decadeReadings(q))
+        }
+        assertEquals(VoiceRequest("the 1975"), parse("the 1975"))
+        assertEquals(VoiceRequest("summer of 69"), parse("summer of 69"))
+        assertEquals(VoiceRequest("1999"), parse("1999"))
+    }
+
+    @Test
+    fun decade_bandNamedLikeAYearWinsByName() {
+        val r = parse("the 1975")
+        val candidates = listOf(VoiceCandidate("ar", VoiceFocus.ARTIST, "The 1975"))
+        assertEquals(VoicePlan.Artist("ar"), choose(r, candidates, requireMatch = true))
+    }
+
+    @Test
+    fun decade_onlyWithoutAnotherFocus() {
+        assertEquals(
+            emptyList<VoiceRequest>(),
+            VoiceQueryParser.readings("90s rock", focusExtra = MediaStore.Audio.Artists.ENTRY_CONTENT_TYPE)
+                .filter { it.decade != null },
+        )
+        assertEquals(
+            genreIn("rock", 1990),
+            VoiceQueryParser.parse("90s rock", focusExtra = MediaStore.Audio.Genres.ENTRY_CONTENT_TYPE),
+        )
+    }
+
+    @Test
+    fun decade_genreExtraGetsTheDecade() {
+        val r = VoiceQueryParser.parse(
+            "90s rock", focusExtra = MediaStore.Audio.Genres.ENTRY_CONTENT_TYPE, genreExtra = "Rock",
+        )
+        assertEquals(genreIn("Rock", 1990), r)
+        assertEquals(
+            VoiceRequest("Rock", VoiceFocus.GENRE),
+            VoiceQueryParser.parse("rock", focusExtra = MediaStore.Audio.Genres.ENTRY_CONTENT_TYPE, genreExtra = "Rock"),
+        )
+    }
+
+    @Test
+    fun ranker_genreInDecade() {
+        val candidates = listOf(
+            VoiceCandidate("g2", VoiceFocus.GENRE, "Punk Rock"),
+            VoiceCandidate("g1", VoiceFocus.GENRE, "Rock"),
+        )
+        val plan = choose(genreIn("rock", 1990), candidates, requireMatch = true)
+        assertEquals(VoicePlan.Genre("g1", 1990), plan)
+        assertTrue(plan!!.shuffle)
+        assertTrue(VoicePlan.Decade(1980).shuffle)
+        assertNull(choose(genreIn("rock", 1990), emptyList(), requireMatch = true))
+    }
+
+    @Test
+    fun preferExact_exactNameBeatsDecade() {
+        val decade = VoicePlan.Genre("g1", 1990)
+        val exactPlaylist = RankedPlan(VoicePlan.Playlist("p1", false), 3, 8)
+        val partialPlaylist = RankedPlan(VoicePlan.Playlist("p2", false), 1, 8)
+        assertEquals(exactPlaylist.plan, VoiceRanker.preferExact(exactPlaylist, decade))
+        assertEquals(decade, VoiceRanker.preferExact(partialPlaylist, decade))
+        assertEquals(decade, VoiceRanker.preferExact(null, decade))
+        assertEquals(partialPlaylist.plan, VoiceRanker.preferExact(partialPlaylist, null))
+        assertNull(VoiceRanker.preferExact(null, null))
+    }
+
+    @Test
+    fun preferExact_albumNamedLikeADecadePhrase() {
+        assertEquals(3, VoiceRanker.matchScore("summer of 69", "Summer of '69"))
+        assertEquals(3, VoiceRanker.matchScore("90s rock", "90's Rock"))
+        val album = VoiceCandidate("al", VoiceFocus.ALBUM, "The 80s")
+        val ranked = VoiceRanker.rank(VoiceRequest("the 80s"), listOf(album), true)
+        assertEquals(
+            VoicePlan.Album("al", null, false),
+            VoiceRanker.preferExact(ranked, VoicePlan.Decade(1980)),
+        )
+    }
 }

@@ -11,7 +11,11 @@ data class VoiceRequest(
     val focus: VoiceFocus = VoiceFocus.ANY,
     val artist: String? = null,
     val shuffle: Boolean = false,
-)
+    /** First year of the decade the request is limited to. */
+    val decade: Int? = null,
+) {
+    val isDecadeOnly: Boolean get() = decade != null && name.isBlank()
+}
 
 /** Turns a spoken query and the MediaStore extras into [VoiceRequest]s. */
 object VoiceQueryParser {
@@ -47,6 +51,73 @@ object VoiceQueryParser {
     )
 
     private val BY = Regex("""\s+by\s+""")
+
+    private val DECADE_WORDS: Map<String, Int> = buildMap {
+        val tens = listOf(
+            "thirties" to 1930, "forties" to 1940, "fifties" to 1950, "sixties" to 1960,
+            "seventies" to 1970, "eighties" to 1980, "nineties" to 1990,
+        )
+        for ((word, decade) in tens) {
+            put(word, decade)
+            put("nineteen $word", decade)
+        }
+        put("noughties", 2000)
+        put("naughties", 2000)
+        put("aughts", 2000)
+        put("two thousands", 2000)
+        put("twenty tens", 2010)
+        put("twenty twenties", 2020)
+    }
+
+    // "1990s", "'90s", "90's"; the "s" is required ("1999" is a song).
+    private val DECADE_DIGITS = Regex("""(?:(19|20)(\d)0|['’]?(\d)0)['’]?s""")
+
+    private val DECADE = DECADE_DIGITS.pattern + "|" +
+            DECADE_WORDS.keys.sortedByDescending { it.length }.joinToString("|") { it.replace(" ", "\\s+") }
+
+    // "90s rock", "the 80s"
+    private val DECADE_PREFIX = Regex("""^(?:(?:some|the)\s+)?(?<decade>$DECADE)(?:\s+(?<rest>.+))?$""")
+
+    // "rock from the 90s", "music of the 80s"
+    private val DECADE_SUFFIX = Regex("""^(?:(?<rest>.+?)\s+)?(?:from|of|in)\s+(?:the\s+)?(?<decade>$DECADE)$""")
+
+    private val DECADE_FILLER_AROUND = listOf(
+        Regex("""^(?:some|any)\s+"""),
+        Regex("""\s+(?:music|songs|tracks|hits)$"""),
+    )
+
+    private val DECADE_FILLER = setOf(
+        "", "music", "songs", "tracks", "hits", "something", "anything", "stuff",
+    )
+
+    /** The first year of a decade token ("90s": 1990), or null. */
+    fun decadeOf(token: String): Int? {
+        val t = token.trim().lowercase().replace(Regex("""\s+"""), " ")
+        DECADE_WORDS[t]?.let { return it }
+        val m = DECADE_DIGITS.matchEntire(t) ?: return null
+        val (century, tens, shortTens) = m.destructured
+        if (century.isNotEmpty()) return century.toInt() * 100 + tens.toInt() * 10
+        // Two digits: 00s-20s are this century.
+        val d = shortTens.toInt()
+        return if (d <= 2) 2000 + d * 10 else 1900 + d * 10
+    }
+
+    /** The decade and the rest of [text] (a genre, or blank), or null without a decade. */
+    fun splitDecade(text: String): Pair<Int, String>? {
+        val m = DECADE_PREFIX.matchEntire(text) ?: DECADE_SUFFIX.matchEntire(text) ?: return null
+        val decade = decadeOf(m.groups["decade"]!!.value) ?: return null
+        var genre = m.groups["rest"]?.value?.trim().orEmpty()
+        for (filler in DECADE_FILLER_AROUND) genre = filler.replace(genre, "").trim()
+        if (genre in DECADE_FILLER) genre = ""
+        return decade to genre
+    }
+
+    private fun decadeReading(text: String, focus: VoiceFocus, shuffle: Boolean): VoiceRequest? {
+        if (focus != VoiceFocus.ANY && focus != VoiceFocus.GENRE) return null
+        val (decade, genre) = splitDecade(text) ?: return null
+        val genreFocus = if (genre.isEmpty()) VoiceFocus.ANY else VoiceFocus.GENRE
+        return VoiceRequest(genre, genreFocus, shuffle = shuffle, decade = decade)
+    }
 
     /** Every plausible reading of the request, most likely first; never empty. */
     fun readings(
@@ -86,8 +157,13 @@ object VoiceQueryParser {
         val focus = parseFocus(focusExtra)
         val result = mutableListOf<VoiceRequest>()
 
-        structuredRequest(focus, artistExtra, albumExtra, titleExtra, playlistExtra, genreExtra)
-            ?.let { result += it.copy(shuffle = shuffle) }
+        val decade = decadeReading(stripped, focus, shuffle)
+
+        // A genre extra with a decade in the text ("90s rock") is the genre within the decade.
+        structuredRequest(focus, artistExtra, albumExtra, titleExtra, playlistExtra, genreExtra)?.let {
+            val d = if (it.focus == VoiceFocus.GENRE) decade?.decade else null
+            result += it.copy(shuffle = shuffle, decade = d)
+        }
 
         if (FAVOURITES.matches(stripped)) {
             result += VoiceRequest(stripped, VoiceFocus.FAVOURITES, shuffle = shuffle)
@@ -95,11 +171,12 @@ object VoiceQueryParser {
 
         if (stripped.isEmpty() && result.isEmpty()) return listOf(VoiceRequest("", focus, shuffle = shuffle))
 
+        if (decade != null) result += decade
         result += textReadings(stripped, focus, shuffle)
         // "shuffle" may be part of the title after all.
         if (shuffle && text != stripped) result += textReadings(text, focus, false)
 
-        val distinct = result.filter { it.name.isNotBlank() }.distinct()
+        val distinct = result.filter { it.name.isNotBlank() || it.isDecadeOnly }.distinct()
         return distinct.ifEmpty { listOf(VoiceRequest("", focus, shuffle = shuffle)) }
     }
 

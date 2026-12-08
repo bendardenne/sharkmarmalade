@@ -96,13 +96,19 @@ class SubsonicVoiceBackend(
                 .map { toItem(it, null) }
         }
 
-    override suspend fun genreTracks(genreId: String, limit: Int): List<MediaItem> =
-        randomSongs(limit, genre = genreId)
+    override suspend fun genreTracks(genreId: String, limit: Int, decade: Int?): List<MediaItem> =
+        randomSongs(limit, genre = genreId, decade = decade)
+
+    override suspend fun decadeTracks(decade: Int, limit: Int): List<MediaItem> =
+        randomSongs(limit, decade = decade)
 
     override suspend fun randomTracks(limit: Int): List<MediaItem> = randomSongs(limit)
 
-    private suspend fun randomSongs(limit: Int, genre: String? = null): List<MediaItem> =
-        withContext(Dispatchers.IO) {
-            api.getRandomSongs(limit, genre, null, null).map { toItem(it, null) }
-        }
+    private suspend fun randomSongs(
+        limit: Int,
+        genre: String? = null,
+        decade: Int? = null,
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        api.getRandomSongs(limit, genre, decade, decade?.let { it + 9 }).map { toItem(it, null) }
+    }
 }

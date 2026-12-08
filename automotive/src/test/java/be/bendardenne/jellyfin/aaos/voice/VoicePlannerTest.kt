@@ -39,7 +39,8 @@ class VoicePlannerTest {
         override suspend fun albumTracks(albumId: String) = emptyList<MediaItem>()
         override suspend fun playlistTracks(playlistId: String) = emptyList<MediaItem>()
         override suspend fun artistTracks(artistId: String, limit: Int) = emptyList<MediaItem>()
-        override suspend fun genreTracks(genreId: String, limit: Int) = emptyList<MediaItem>()
+        override suspend fun genreTracks(genreId: String, limit: Int, decade: Int?) = emptyList<MediaItem>()
+        override suspend fun decadeTracks(decade: Int, limit: Int) = emptyList<MediaItem>()
         override suspend fun randomTracks(limit: Int) = emptyList<MediaItem>()
     }
 
@@ -88,6 +89,35 @@ class VoicePlannerTest {
         val r = VoiceQueryParser.readings("jazz", focusExtra = MediaStore.Audio.Genres.ENTRY_CONTENT_TYPE, genreExtra = "jazz")
         val plan = runBlocking { VoicePlanner(FakeBackend(listOf(genre("Jazz")))).findPlan(r) }
         assertEquals(VoicePlan.Genre("Jazz"), plan)
+    }
+
+    @Test
+    fun decade_genreWithinTheDecade() {
+        val library = listOf(genre("Rock"), genre("Jazz"))
+        assertEquals(VoicePlan.Genre("Rock", 1990), plan("90s rock", library))
+        assertEquals(VoicePlan.Genre("Rock", 1990), plan("rock from the 90s", library))
+    }
+
+    @Test
+    fun decade_genreSpelledDifferently() {
+        assertEquals(VoicePlan.Genre("Hip-Hop", 1990), plan("90s hip hop", listOf(genre("Hip-Hop"))))
+    }
+
+    @Test
+    fun decade_wholeDecade() {
+        assertEquals(VoicePlan.Decade(1980), plan("music from the 80s", emptyList()))
+        assertEquals(VoicePlan.Decade(1980), plan("some 80s music", emptyList()))
+    }
+
+    @Test
+    fun decade_exactNameBeatsTheDecade() {
+        val library = listOf(genre("Rock"), playlist("p", "90s Rock"))
+        assertEquals(VoicePlan.Playlist("p", false), plan("90s rock", library))
+    }
+
+    @Test
+    fun decade_unknownGenreIsNotTheWholeDecade() {
+        assertNull(plan("90s polka", listOf(genre("Rock"))))
     }
 
     @Test

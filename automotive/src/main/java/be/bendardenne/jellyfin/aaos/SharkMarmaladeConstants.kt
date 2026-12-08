@@ -12,4 +12,6 @@ object SharkMarmaladeConstants {
 
     const val EXPAND = "Expand"
     const val PLAY = "Play"
+
+    val PREF_TABS = listOf("tab_1", "tab_2", "tab_3", "tab_4")
 }

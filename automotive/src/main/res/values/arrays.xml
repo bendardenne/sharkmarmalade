@@ -18,6 +18,22 @@
         <item>128000</item>
     </string-array>
 
+    <string-array name="tabView">
+        <item>None</item>
+        <item>Latest</item>
+        <item>Random</item>
+        <item>Favourites</item>
+        <item>Playlists</item>
+    </string-array>
+
+    <string-array name="tabViewValues">
+        <item>none</item>
+        <item>latest</item>
+        <item>random</item>
+        <item>favourites</item>
+        <item>playlists</item>
+    </string-array>
+
     <string-array name="albumBehaviour">
         <item>Expand</item>
         <item>Play</item>

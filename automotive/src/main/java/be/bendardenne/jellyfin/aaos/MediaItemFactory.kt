@@ -32,6 +32,9 @@ class MediaItemFactory(private val context: Context) {
         const val PLAYLISTS = "PLAYLISTS_ID"
         const val GENRES = "GENRES_ID"
         const val GENRE_SHUFFLE_PREFIX = "GENRE_SHUFFLE:"
+        // e.g. "GENRE_DECADE:<genre id>:1990"
+        const val GENRE_DECADE_PREFIX = "GENRE_DECADE:"
+        const val GENRE_DECADE_SHUFFLE_PREFIX = "GENRE_DECADE_SHUFFLE:"
         const val PARENT_KEY = "PARENT_KEY"
     }
 
@@ -98,9 +101,9 @@ class MediaItemFactory(private val context: Context) {
         icon: String?,
         mediaType: Int,
         browsableStyle: Int?,
-        playableStyle: Int?
+        playableStyle: Int?,
+        extras: Bundle = Bundle()
     ): MediaItem {
-        val extras = Bundle()
         if (playableStyle != null) {
             extras.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, playableStyle)
         }
@@ -137,6 +140,21 @@ class MediaItemFactory(private val context: Context) {
             id, name ?: "", null, MediaMetadata.MEDIA_TYPE_GENRE,
             MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
             MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+    }
+
+    fun genreDecade(id: String, decade: Int): MediaItem {
+        val extras = groupExtras(context.getString(R.string.decades))
+        extras.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+
+        return folder(
+            id, "${decade}s", null, MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            extras
         )
     }
 

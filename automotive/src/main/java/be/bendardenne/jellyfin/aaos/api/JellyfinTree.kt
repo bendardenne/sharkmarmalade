@@ -13,6 +13,8 @@ import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
@@ -80,8 +82,13 @@ class JellyfinTree(
                 PLAYLISTS -> itemFactory.playlists()
                 GENRES -> itemFactory.genres()
                 else -> {
-                    if (id.startsWith(GENRE_SHUFFLE_PREFIX)) {
+                    if (id.startsWith(GENRE_SHUFFLE_PREFIX) ||
+                        id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX)
+                    ) {
                         itemFactory.shuffle(id)
+                    } else if (id.startsWith(GENRE_DECADE_PREFIX)) {
+                        val (_, decade) = parseGenreDecadeId(GENRE_DECADE_PREFIX, id)
+                        itemFactory.genreDecade(id, decade)
                     } else {
                         val response = jellyfinApi.libraryApi.getItem(id.toUUID())
                         mapper.create(response.content)
@@ -107,6 +114,9 @@ class JellyfinTree(
             else -> when {
                 id.startsWith(GENRE_SHUFFLE_PREFIX) ->
                     getGenreShuffleTracks(id.removePrefix(GENRE_SHUFFLE_PREFIX))
+
+                id.startsWith(GENRE_DECADE_PREFIX) -> getGenreDecadeChildren(id)
+                id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX) -> getGenreDecadeShuffleTracks(id)
 
                 else -> getItemChildren(id)
             }
@@ -158,14 +168,47 @@ class JellyfinTree(
     }
 
     private suspend fun getGenreChildren(id: String): List<MediaItem> {
-        val response = jellyfinApi.libraryApi.getItems(
+        val albums = jellyfinApi.libraryApi.getItems(
             includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
             recursive = true,
             genreIds = listOf(id.toUUID()),
             sortBy = listOf(ItemSortBy.SORT_NAME)
+        ).content.items
+
+        val decades = genreDecades(albums.map { it.productionYear })
+        val albumGroup = if (decades.isEmpty()) null else context.getString(R.string.albums)
+
+        return listOf(getItem(GENRE_SHUFFLE_PREFIX + id)) +
+                decades.map { getItem(genreDecadeId(GENRE_DECADE_PREFIX, id, it)) } +
+                albums.map { cache(it, albumGroup) }
+    }
+
+    private suspend fun getGenreDecadeChildren(id: String): List<MediaItem> {
+        val (genreId, decade) = parseGenreDecadeId(GENRE_DECADE_PREFIX, id)
+        val response = jellyfinApi.libraryApi.getItems(
+            includeItemTypes = listOf(BaseItemKind.MUSIC_ALBUM),
+            recursive = true,
+            genreIds = listOf(genreId.toUUID()),
+            years = (decade..decade + 9).toList(),
+            sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME)
         )
 
-        return listOf(getItem(GENRE_SHUFFLE_PREFIX + id)) + response.content.items.map { cache(it) }
+        return listOf(getItem(genreDecadeId(GENRE_DECADE_SHUFFLE_PREFIX, genreId, decade))) +
+                response.content.items.map { cache(it) }
+    }
+
+    private suspend fun getGenreDecadeShuffleTracks(id: String): List<MediaItem> {
+        val (genreId, decade) = parseGenreDecadeId(GENRE_DECADE_SHUFFLE_PREFIX, id)
+        val response = jellyfinApi.libraryApi.getItems(
+            includeItemTypes = listOf(BaseItemKind.AUDIO),
+            recursive = true,
+            genreIds = listOf(genreId.toUUID()),
+            years = (decade..decade + 9).toList(),
+            sortBy = listOf(ItemSortBy.RANDOM),
+            limit = SHUFFLE_TRACKS
+        )
+
+        return response.content.items.map { cache(it) }
     }
 
     private suspend fun getGenreShuffleTracks(genreId: String): List<MediaItem> {

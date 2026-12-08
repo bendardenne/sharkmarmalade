@@ -15,6 +15,8 @@ import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
@@ -80,6 +82,7 @@ class SubsonicTree(
 
     override fun evictCache() {
         mediaItems.invalidateAll()
+        lastGenreAlbums = null
     }
 
     override suspend fun getItem(id: String): MediaItem {
@@ -96,6 +99,10 @@ class SubsonicTree(
             else -> when {
                 id.startsWith(GENRE_PREFIX) -> itemFactory.genre(id, id.removePrefix(GENRE_PREFIX))
                 id.startsWith(GENRE_SHUFFLE_PREFIX) -> itemFactory.shuffle(id)
+                id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX) -> itemFactory.shuffle(id)
+                id.startsWith(GENRE_DECADE_PREFIX) ->
+                    itemFactory.genreDecade(id, parseGenreDecadeId(GENRE_DECADE_PREFIX, id).second)
+
                 else -> fetchItemFromSubsonic(id)
             }
         }
@@ -120,6 +127,9 @@ class SubsonicTree(
                 id.startsWith(GENRE_PREFIX) -> getGenreChildren(id.removePrefix(GENRE_PREFIX))
                 id.startsWith(GENRE_SHUFFLE_PREFIX) ->
                     getGenreShuffleTracks(id.removePrefix(GENRE_SHUFFLE_PREFIX + GENRE_PREFIX))
+
+                id.startsWith(GENRE_DECADE_PREFIX) -> getGenreDecadeChildren(id)
+                id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX) -> getGenreDecadeShuffleTracks(id)
 
                 else -> getItemChildren(id)
             }
@@ -185,18 +195,74 @@ class SubsonicTree(
         }
     }
 
+    // Albums of the genre page opened last, reused by its decade pages.
+    @Volatile
+    private var lastGenreAlbums: Pair<String, List<Album>>? = null
+
+    private suspend fun getGenreAlbums(genre: String, reuse: Boolean): List<Album> {
+        lastGenreAlbums?.takeIf { reuse && it.first == genre }?.let { return it.second }
+        return getAllAlbums(AlbumListType.ByGenre(genre)).sortedBy(::albumSortKey)
+            .also { lastGenreAlbums = genre to it }
+    }
+
     private suspend fun getGenreChildren(genre: String): List<MediaItem> =
         withContext(Dispatchers.IO) {
             try {
-                val albums = getAllAlbums(AlbumListType.ByGenre(genre)).sortedBy(::albumSortKey)
+                val albums = getGenreAlbums(genre, reuse = false)
+                val decades = genreDecades(albums.map { it.year })
+                val albumGroup = if (decades.isEmpty()) null else context.getString(R.string.albums)
+                val genreId = GENRE_PREFIX + genre
 
-                listOf(getItem(GENRE_SHUFFLE_PREFIX + GENRE_PREFIX + genre)) + albums.map {
-                    val item = createAlbumItem(it)
+                listOf(getItem(GENRE_SHUFFLE_PREFIX + genreId)) +
+                        decades.map { getItem(genreDecadeId(GENRE_DECADE_PREFIX, genreId, it)) } +
+                        albums.map {
+                            val item = createAlbumItem(it, albumGroup)
+                            mediaItems.put(item.mediaId, item)
+                            item
+                        }
+            } catch (e: Exception) {
+                Log.e(LOG_MARKER, "Failed to get albums of genre $genre", e)
+                emptyList()
+            }
+        }
+
+    // getAlbumList2 can't filter by genre and year at once.
+    private suspend fun getGenreDecadeChildren(id: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                val (genreId, decade) = parseGenreDecadeId(GENRE_DECADE_PREFIX, id)
+                val albums = getGenreAlbums(genreId.removePrefix(GENRE_PREFIX), reuse = true)
+                    .filter { album -> album.year?.let { it in decade..decade + 9 } == true }
+                    .sortedBy { it.year }
+
+                listOf(getItem(genreDecadeId(GENRE_DECADE_SHUFFLE_PREFIX, genreId, decade))) +
+                        albums.map {
+                            val item = createAlbumItem(it)
+                            mediaItems.put(item.mediaId, item)
+                            item
+                        }
+            } catch (e: Exception) {
+                Log.e(LOG_MARKER, "Failed to get albums of $id", e)
+                emptyList()
+            }
+        }
+
+    private suspend fun getGenreDecadeShuffleTracks(id: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                val (genreId, decade) = parseGenreDecadeId(GENRE_DECADE_SHUFFLE_PREFIX, id)
+                api.getRandomSongs(
+                    size = SHUFFLE_TRACKS,
+                    genre = genreId.removePrefix(GENRE_PREFIX),
+                    fromYear = decade,
+                    toYear = decade + 9
+                ).map {
+                    val item = createSongItem(it)
                     mediaItems.put(item.mediaId, item)
                     item
                 }
             } catch (e: Exception) {
-                Log.e(LOG_MARKER, "Failed to get albums of genre $genre", e)
+                Log.e(LOG_MARKER, "Failed to get random tracks of $id", e)
                 emptyList()
             }
         }

@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.concurrent.futures.SuspendToFutureAdapter
 import androidx.core.content.edit
+import androidx.media3.common.C
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -72,6 +73,11 @@ class JellyfinMediaLibrarySessionCallback(
         const val REPEAT_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.REPEAT"
         const val SHUFFLE_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.SHUFFLE"
 
+        /** A voice request from VoiceSearchActivity; args [ARG_QUERY] and [ARG_EXTRAS]. */
+        const val PLAY_FROM_SEARCH_COMMAND = "be.bendardenne.jellyfin.aaos.COMMAND.PLAY_FROM_SEARCH"
+        const val ARG_QUERY = "query"
+        const val ARG_EXTRAS = "extras"
+
         const val PLAYLIST_IDS_PREF = "playlistIds"
         const val PLAYLIST_INDEX_PREF = "playlistIndex"
         const val PLAYLIST_TRACK_POSITION_MS_PREF = "playlistTrackPositionMs"
@@ -127,6 +133,7 @@ class JellyfinMediaLibrarySessionCallback(
             .add(SessionCommand(LOGOUT_COMMAND, Bundle()))
             .add(SessionCommand(REPEAT_COMMAND, Bundle()))
             .add(SessionCommand(SHUFFLE_COMMAND, Bundle()))
+            .add(SessionCommand(PLAY_FROM_SEARCH_COMMAND, Bundle()))
             .build()
 
         resultBuilder.setAvailableSessionCommands(sessionCommands)
@@ -524,9 +531,46 @@ class JellyfinMediaLibrarySessionCallback(
                 session.setMediaButtonPreferences(CommandButtons.createButtons(session.player))
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
+
+            PLAY_FROM_SEARCH_COMMAND -> return playFromSearchCommand(session, args)
         }
 
         return super.onCustomCommand(session, controller, customCommand, args)
+    }
+
+    /** Replaces the queue and plays only if the request found something. */
+    private fun playFromSearchCommand(
+        session: MediaSession,
+        args: Bundle,
+    ): ListenableFuture<SessionResult> {
+        val request = MediaItem.Builder()
+            .setRequestMetadata(
+                MediaItem.RequestMetadata.Builder()
+                    .setSearchQuery(args.getString(ARG_QUERY).orEmpty())
+                    .setExtras(args.getBundle(ARG_EXTRAS))
+                    .build()
+            )
+            .build()
+        return SuspendToFutureAdapter.launchFuture {
+            try {
+                val queue = playFromVoice(session, request)
+                    ?: return@launchFuture SessionResult(SessionResult.RESULT_SUCCESS)
+                val player = session.player
+                // No index: the first track of the shuffle order, as media3 does.
+                if (queue.startIndex == C.INDEX_UNSET) {
+                    player.setMediaItems(queue.mediaItems, true)
+                } else {
+                    player.setMediaItems(queue.mediaItems, queue.startIndex, queue.startPositionMs)
+                }
+                player.prepare()
+                player.play()
+                SessionResult(SessionResult.RESULT_SUCCESS)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SessionResult(SessionError.ERROR_UNKNOWN)
+            }
+        }
     }
 
     override fun onSetRating(

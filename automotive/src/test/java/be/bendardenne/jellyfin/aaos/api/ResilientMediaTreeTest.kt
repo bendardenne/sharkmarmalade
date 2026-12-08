@@ -112,6 +112,37 @@ class ResilientMediaTreeTest {
     }
 
     @Test
+    fun offlineServesTheLastLoadedItemWithoutAsking() = runBlocking {
+        fake.results = listOf({ items }, unreachable)
+        tree.getItem("album")
+        online.value = false
+        assertSame(items.first(), tree.getItem("album"))
+        assertEquals(1, fake.calls)
+    }
+
+    @Test
+    fun getItemFallsBackToTheLastLoadedItem() = runBlocking {
+        fake.results = listOf({ items }, unreachable)
+        tree.getItem("album")
+        assertSame(items.first(), tree.getItem("album"))
+    }
+
+    @Test
+    fun getItemRethrowsNetworkErrorsWithoutACachedItem() {
+        fake.results = listOf(unreachable)
+        assertFailsWith(ConnectException::class.java) { tree.getItem("album") }
+        assertEquals(emptySet<String>(), tree.takeFailedIds())
+    }
+
+    @Test
+    fun evictCacheDropsTheLastLoadedItems() {
+        fake.results = listOf({ items }, unreachable)
+        runBlocking { tree.getItem("album") }
+        tree.evictCache()
+        assertFailsWith(ConnectException::class.java) { tree.getItem("album") }
+    }
+
+    @Test
     fun emptyResultsAreNotKeptAsTheLastLoadedList() = runBlocking {
         fake.results = listOf({ items }, { emptyList() }, unreachable)
         tree.getChildren("album")

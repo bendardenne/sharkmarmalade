@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
-/** Retries and falls back to the last loaded list when [tree]'s server can't be reached. */
+/** Retries and falls back to the last loaded list or item when [tree]'s server can't be reached. */
 class ResilientMediaTree(
     private val online: StateFlow<Boolean>,
     private val networkWaitMs: Long = 15_000,
@@ -27,12 +27,25 @@ class ResilientMediaTree(
     private val lastChildren: Cache<String, List<MediaItem>> =
         CacheBuilder.newBuilder().maximumSize(100).build()
 
+    private val lastItems: Cache<String, MediaItem> =
+        CacheBuilder.newBuilder().maximumSize(100).build()
+
     private val failedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Returns and clears the ids of lists that failed to load. */
     fun takeFailedIds(): Set<String> = failedIds.toSet().also { failedIds.removeAll(it) }
 
-    override suspend fun getItem(id: String): MediaItem = retrying { tree().getItem(id) }
+    override suspend fun getItem(id: String): MediaItem {
+        if (!online.value) lastItems.getIfPresent(id)?.let { return it }
+        return try {
+            retrying { tree().getItem(id) }.also { lastItems.put(id, it) }
+        } catch (e: Exception) {
+            if (!isNetworkError(e)) throw e
+            lastItems.getIfPresent(id)
+                ?.also { Log.w(LOG_MARKER, "Server unreachable, using the last $id") }
+                ?: throw e
+        }
+    }
 
     override suspend fun getChildren(id: String): List<MediaItem> {
         if (!online.value) lastChildren.getIfPresent(id)?.let { return it }
@@ -85,6 +98,7 @@ class ResilientMediaTree(
     override fun evictCache() {
         tree().evictCache()
         lastChildren.invalidateAll()
+        lastItems.invalidateAll()
         failedIds.clear()
     }
 

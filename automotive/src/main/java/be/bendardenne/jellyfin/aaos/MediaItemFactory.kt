@@ -31,7 +31,43 @@ class MediaItemFactory(private val context: Context) {
         const val FAVOURITES = "FAVOURITES_ID"
         const val PLAYLISTS = "PLAYLISTS_ID"
         const val PARENT_KEY = "PARENT_KEY"
+
+        // Play/Shuffle row ids: prefix + album or playlist id.
+        const val PLAY_ALL_PREFIX = "PLAY_ALL:"
+        const val SHUFFLE_ALL_PREFIX = "SHUFFLE_ALL:"
+
+        fun parsePlayAll(id: String): PlayAll? = when {
+            id.startsWith(PLAY_ALL_PREFIX) -> PlayAll(id.removePrefix(PLAY_ALL_PREFIX), false)
+            id.startsWith(SHUFFLE_ALL_PREFIX) -> PlayAll(id.removePrefix(SHUFFLE_ALL_PREFIX), true)
+            else -> null
+        }
     }
+
+    /** A Play/Shuffle row of an album or playlist. */
+    data class PlayAll(val parentId: String, val shuffle: Boolean) {
+        val mediaId get() = (if (shuffle) SHUFFLE_ALL_PREFIX else PLAY_ALL_PREFIX) + parentId
+    }
+
+    fun playAllRow(playAll: PlayAll): MediaItem {
+        val shuffle = playAll.shuffle
+        val icon = if (shuffle) "shuffle_all" else "play_all"
+        val metadata = MediaMetadata.Builder()
+            .setTitle(context.getString(if (shuffle) R.string.shuffle_all else R.string.play_all))
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/$icon".toUri())
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(playAll.mediaId)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    private fun albumBehaviourIsExpand(): Boolean = PreferenceManager
+        .getDefaultSharedPreferences(context)
+        .getString(PREF_ALBUM_BEHAVIOUR, PLAY) == EXPAND
 
     /** The bitrate chosen in the preferences, or null for direct streaming. */
     fun preferredBitrate(): Int? {
@@ -118,6 +154,10 @@ class MediaItemFactory(private val context: Context) {
             MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
             MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
         )
+        extras.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
 
         val metadata = MediaMetadata.Builder()
             .setTitle("Playlists")
@@ -182,9 +222,7 @@ class MediaItemFactory(private val context: Context) {
         artworkUri: Uri?,
         group: String? = null
     ): MediaItem {
-        val preferenceIsExpand = PreferenceManager
-            .getDefaultSharedPreferences(context)
-            .getString(PREF_ALBUM_BEHAVIOUR, PLAY) == EXPAND
+        val preferenceIsExpand = albumBehaviourIsExpand()
 
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
@@ -208,10 +246,12 @@ class MediaItemFactory(private val context: Context) {
         artworkUri: Uri?,
         group: String? = null
     ): MediaItem {
+        val preferenceIsExpand = albumBehaviourIsExpand()
+
         val metadata = MediaMetadata.Builder()
             .setTitle(title)
-            .setIsBrowsable(false)
-            .setIsPlayable(true)
+            .setIsBrowsable(preferenceIsExpand)
+            .setIsPlayable(!preferenceIsExpand)
             .setArtworkUri(artworkUri)
             .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
             .setExtras(groupExtras(group))

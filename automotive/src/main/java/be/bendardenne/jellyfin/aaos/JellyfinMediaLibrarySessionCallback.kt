@@ -18,6 +18,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT
 import androidx.media3.session.MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_USING_CAR_APP_LIBRARY_INTENT_COMPAT
+import androidx.media3.session.MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ConnectionResult
@@ -26,14 +27,11 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.preference.PreferenceManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PARENT_KEY
-import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
-import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
-import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
-import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TABS
 import be.bendardenne.jellyfin.aaos.api.MediaTree
 import be.bendardenne.jellyfin.aaos.api.MediaTreeFactory
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
@@ -68,6 +66,8 @@ class JellyfinMediaLibrarySessionCallback(
         const val PLAYLIST_TRACK_POSITION_MS_PREF = "playlistTrackPositionMs"
     }
 
+    private var rootChildrenLimit = Int.MAX_VALUE
+
     private val subscriptions:
             MutableMap<MediaLibraryService.MediaLibrarySession, MutableSet<String>> = mutableMapOf()
 
@@ -86,6 +86,10 @@ class JellyfinMediaLibrarySessionCallback(
                     }
                 }
             }
+
+            if (key in PREF_TABS) {
+                subscriptions.keys.forEach { it.notifyChildrenChanged(ROOT_ID, Int.MAX_VALUE, null) }
+            }
         }
 
     init {
@@ -100,8 +104,7 @@ class JellyfinMediaLibrarySessionCallback(
     private fun invalidateAll(session: MediaLibraryService.MediaLibrarySession) {
         mediaTree.evictCache()
 
-        val ids = setOf(ROOT_ID, LATEST_ALBUMS, RANDOM_ALBUMS, FAVOURITES, PLAYLISTS) +
-                subscriptions.values.flatten()
+        val ids = setOf(ROOT_ID) + BrowseTabs.ALL_IDS + subscriptions.values.flatten()
         ids.forEach { session.notifyChildrenChanged(it, Int.MAX_VALUE, null) }
     }
 
@@ -153,6 +156,10 @@ class JellyfinMediaLibrarySessionCallback(
     ): ListenableFuture<LibraryResult<MediaItem>> {
         Log.i(LOG_MARKER, "onGetRoot")
 
+        params?.extras?.getInt(EXTRAS_KEY_ROOT_CHILDREN_LIMIT, 0)?.takeIf { it > 0 }?.let {
+            rootChildrenLimit = it
+        }
+
         // Legacy browsers (e.g. Media Center) block the main thread until this future completes,
         // so it must not resume on Dispatchers.Main or it deadlocks.
         return SuspendToFutureAdapter.launchFuture(Dispatchers.IO) {
@@ -186,7 +193,11 @@ class JellyfinMediaLibrarySessionCallback(
         }
 
         return SuspendToFutureAdapter.launchFuture {
-            LibraryResult.ofItemList(mediaTree.getChildren(parentId), params)
+            val children = mediaTree.getChildren(parentId)
+            LibraryResult.ofItemList(
+                if (parentId == ROOT_ID) children.take(rootChildrenLimit) else children,
+                params
+            )
         }
     }
 

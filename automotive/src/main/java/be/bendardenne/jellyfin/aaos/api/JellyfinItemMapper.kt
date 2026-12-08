@@ -31,6 +31,7 @@ class JellyfinItemMapper(
 
             BaseItemKind.PLAYLIST -> factory.playlist(id, dto.name, artUri(dto.id), group)
             BaseItemKind.AUDIO -> track(dto, group, parent)
+            BaseItemKind.MUSIC_GENRE -> factory.genre(id, dto.name)
             else -> throw UnsupportedOperationException("Can't create mediaItem for ${dto.type}")
         }
     }

@@ -37,4 +37,6 @@
     <string name="logout">Logout</string>
     <string name="logout_summary">Sign out of your account</string>
     <string name="logged_out">Logged out successfully</string>
+    <string name="voice_search_failed">Couldn\'t reach your media server</string>
+    <string name="voice_not_found">Couldn\'t find \"%1$s\" in your library</string>
 </resources>

@@ -21,6 +21,7 @@
     <string name="playlists">Playlists</string>
     <string name="settings">Settings</string>
     <string name="max_bitrate">Maximum bitrate</string>
+    <string name="streaming_format">Streaming format</string>
     <string name="playback">Playback</string>
     <string name="about">About</string>
     <string name="library">Library</string>

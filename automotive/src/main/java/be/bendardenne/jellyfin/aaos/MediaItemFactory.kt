@@ -16,6 +16,7 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.EXPAND
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PLAY
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TRANSCODE
 
 /**
  * Server-agnostic factory of [MediaItem]s. Server-specific trees map their own models onto
@@ -40,6 +41,13 @@ class MediaItemFactory(private val context: Context) {
             .getString(PREF_BITRATE, DIRECT_STREAM)!!
 
         return if (preference == DIRECT_STREAM) null else preference.toInt()
+    }
+
+    /** The "Streaming format" chosen in the preferences, or null for the original file. */
+    fun preferredTranscode(): String? {
+        return PreferenceManager
+            .getDefaultSharedPreferences(context)
+            .getString(PREF_TRANSCODE, null)
     }
 
     fun rootNode(): MediaItem {
@@ -229,6 +237,7 @@ class MediaItemFactory(private val context: Context) {
         albumArtist: String?,
         artworkUri: Uri?,
         streamUri: Uri,
+        streamMimeType: String? = null,
         isFavourite: Boolean,
         durationMs: Long?,
         albumTitle: String? = null,
@@ -257,6 +266,7 @@ class MediaItemFactory(private val context: Context) {
             .setMediaId(id)
             .setMediaMetadata(metadata)
             .setUri(streamUri)
+            .setMimeType(streamMimeType)
             .build()
     }
 }

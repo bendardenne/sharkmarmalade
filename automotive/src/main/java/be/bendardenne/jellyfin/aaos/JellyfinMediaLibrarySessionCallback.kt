@@ -34,6 +34,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_ALBUM_BEHAVIOUR
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
+import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_TRANSCODE
 import be.bendardenne.jellyfin.aaos.api.MediaTree
 import be.bendardenne.jellyfin.aaos.api.MediaTreeFactory
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
@@ -74,7 +75,7 @@ class JellyfinMediaLibrarySessionCallback(
     // Listener must be kept in a field to prevent GC (weak referenced by SharedPref.)
     private val prefListener: SharedPreferences.OnSharedPreferenceChangeListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == PREF_ALBUM_BEHAVIOUR || key == PREF_BITRATE) {
+            if (key == PREF_ALBUM_BEHAVIOUR || key == PREF_BITRATE || key == PREF_TRANSCODE) {
                 Log.i(LOG_MARKER, "Preferences invalidated")
 
                 // Clear the item cache on any setting impacting the media items.

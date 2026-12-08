@@ -30,6 +30,17 @@ class MediaItemFactory(private val context: Context) {
         const val RANDOM_ALBUMS = "RANDOM_ALBUMS_ID"
         const val FAVOURITES = "FAVOURITES_ID"
         const val PLAYLISTS = "PLAYLISTS_ID"
+        const val GENRES = "GENRES_ID"
+        const val GENRE_SHUFFLE_PREFIX = "GENRE_SHUFFLE:"
+        // e.g. "GENRE_DECADE:<genre id>:1990"
+        const val GENRE_DECADE_PREFIX = "GENRE_DECADE:"
+        const val GENRE_DECADE_SHUFFLE_PREFIX = "GENRE_DECADE_SHUFFLE:"
+        const val ARTISTS_AZ = "ARTISTS_AZ_ID"
+        const val ALBUMS_AZ = "ALBUMS_AZ_ID"
+        // e.g. "ARTISTS_AZ:B"
+        const val ARTISTS_AZ_PREFIX = "ARTISTS_AZ:"
+        const val ALBUMS_AZ_PREFIX = "ALBUMS_AZ:"
+        const val RECENTLY_PLAYED = "RECENTLY_PLAYED_ID"
         const val PARENT_KEY = "PARENT_KEY"
     }
 
@@ -64,6 +75,10 @@ class MediaItemFactory(private val context: Context) {
         return albumCategory(RANDOM_ALBUMS, "Random", "casino")
     }
 
+    fun recentlyPlayed(): MediaItem {
+        return albumCategory(RECENTLY_PLAYED, "Recently played", "history")
+    }
+
     private fun albumCategory(id: String, label: String, icon: String): MediaItem {
         val extras = Bundle()
         extras.putInt(
@@ -88,6 +103,111 @@ class MediaItemFactory(private val context: Context) {
             .setMediaId(id)
             .setMediaMetadata(metadata)
             .build()
+    }
+
+    private fun folder(
+        id: String,
+        title: String,
+        icon: String?,
+        mediaType: Int,
+        browsableStyle: Int?,
+        playableStyle: Int?,
+        extras: Bundle = Bundle()
+    ): MediaItem {
+        if (playableStyle != null) {
+            extras.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, playableStyle)
+        }
+        if (browsableStyle != null) {
+            extras.putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, browsableStyle)
+        }
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setIsBrowsable(true)
+            .setIsPlayable(false)
+            .setExtras(extras)
+            .setMediaType(mediaType)
+
+        if (icon != null) {
+            metadata.setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/$icon".toUri())
+        }
+
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(metadata.build())
+            .build()
+    }
+
+    fun genres(): MediaItem {
+        return folder(
+            GENRES, "Genres", "genres", MediaMetadata.MEDIA_TYPE_FOLDER_GENRES,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    fun genre(id: String, name: String?): MediaItem {
+        return folder(
+            id, name ?: "", null, MediaMetadata.MEDIA_TYPE_GENRE,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+    }
+
+    fun genreDecade(id: String, decade: Int): MediaItem {
+        val extras = groupExtras(context.getString(R.string.decades))
+        extras.putInt(
+            MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
+
+        return folder(
+            id, "${decade}s", null, MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            extras
+        )
+    }
+
+    fun shuffle(id: String): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle("Shuffle")
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setArtworkUri("android.resource://be.bendardenne.jellyfin.aaos/drawable/shuffle".toUri())
+            // A playlist, so playing it plays its children.
+            .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    fun artistsAz(): MediaItem {
+        return folder(
+            ARTISTS_AZ, "Artists A–Z", "person", MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    fun albumsAz(): MediaItem {
+        return folder(
+            ALBUMS_AZ, "Albums A–Z", "album", MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM, null
+        )
+    }
+
+    fun letterFolder(id: String): MediaItem {
+        val isArtists = id.startsWith(ARTISTS_AZ_PREFIX)
+        return folder(
+            id,
+            id.removePrefix(if (isArtists) ARTISTS_AZ_PREFIX else ALBUMS_AZ_PREFIX),
+            null,
+            if (isArtists) MediaMetadata.MEDIA_TYPE_FOLDER_ARTISTS else MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM,
+            MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
+        )
     }
 
     fun favourites(): MediaItem {

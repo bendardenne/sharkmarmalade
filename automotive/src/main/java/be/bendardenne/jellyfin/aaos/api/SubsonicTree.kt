@@ -10,12 +10,22 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Rating
 import androidx.media3.common.util.UnstableApi
 import be.bendardenne.jellyfin.aaos.AlbumArtContentProvider
+import be.bendardenne.jellyfin.aaos.BrowseTabs
 import be.bendardenne.jellyfin.aaos.JellyfinAccountManager
 import be.bendardenne.jellyfin.aaos.MediaItemFactory
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ALBUMS_AZ_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ARTISTS_AZ_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.FAVOURITES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRES
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_DECADE_SHUFFLE_PREFIX
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.GENRE_SHUFFLE_PREFIX
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.LATEST_ALBUMS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.PLAYLISTS
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RANDOM_ALBUMS
+import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.RECENTLY_PLAYED
 import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
@@ -27,6 +37,8 @@ import dev.zt64.subsonic.api.model.Artist
 import dev.zt64.subsonic.api.model.Playlist
 import dev.zt64.subsonic.api.model.Song
 import dev.zt64.subsonic.client.SubsonicClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.time.ExperimentalTime
 
 @OptIn(UnstableApi::class)
@@ -36,6 +48,12 @@ class SubsonicTree(
     private val accountManager: JellyfinAccountManager,
     private val artSize: Int = 512
 ) : MediaTree {
+
+    private companion object {
+        // Followed by the genre name: Subsonic genres have no ID.
+        const val GENRE_PREFIX = "GENRE:"
+        const val SHUFFLE_TRACKS = 200
+    }
 
     private val itemFactory = MediaItemFactory(context)
 
@@ -69,6 +87,9 @@ class SubsonicTree(
 
     override fun evictCache() {
         mediaItems.invalidateAll()
+        lastGenreAlbums = null
+        artistLetters = null
+        albumLetters = null
     }
 
     override suspend fun getItem(id: String): MediaItem {
@@ -81,7 +102,22 @@ class SubsonicTree(
             RANDOM_ALBUMS -> itemFactory.randomAlbums()
             FAVOURITES -> itemFactory.favourites()
             PLAYLISTS -> itemFactory.playlists()
-            else -> fetchItemFromSubsonic(id)
+            GENRES -> itemFactory.genres()
+            ARTISTS_AZ -> itemFactory.artistsAz()
+            ALBUMS_AZ -> itemFactory.albumsAz()
+            RECENTLY_PLAYED -> itemFactory.recentlyPlayed()
+            else -> when {
+                id.startsWith(ARTISTS_AZ_PREFIX) || id.startsWith(ALBUMS_AZ_PREFIX) ->
+                    itemFactory.letterFolder(id)
+
+                id.startsWith(GENRE_PREFIX) -> itemFactory.genre(id, id.removePrefix(GENRE_PREFIX))
+                id.startsWith(GENRE_SHUFFLE_PREFIX) -> itemFactory.shuffle(id)
+                id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX) -> itemFactory.shuffle(id)
+                id.startsWith(GENRE_DECADE_PREFIX) ->
+                    itemFactory.genreDecade(id, parseGenreDecadeId(GENRE_DECADE_PREFIX, id).second)
+
+                else -> fetchItemFromSubsonic(id)
+            }
         }
 
         if (item != null) {
@@ -94,17 +130,31 @@ class SubsonicTree(
 
     override suspend fun getChildren(id: String): List<MediaItem> {
         return when (id) {
-            ROOT_ID -> listOf(
-                getItem(LATEST_ALBUMS),
-                getItem(RANDOM_ALBUMS),
-                getItem(FAVOURITES),
-                getItem(PLAYLISTS)
-            )
+            ROOT_ID -> BrowseTabs.selected(context).map { getItem(it) }
             LATEST_ALBUMS -> getLatestAlbums()
             RANDOM_ALBUMS -> getRandomAlbums()
             FAVOURITES -> getFavourites()
             PLAYLISTS -> getPlaylists()
-            else -> getItemChildren(id)
+            GENRES -> getGenres()
+            ARTISTS_AZ -> getLetters(ARTISTS_AZ_PREFIX) { loadArtistLetters() }
+            ALBUMS_AZ -> getLetters(ALBUMS_AZ_PREFIX) { loadAlbumLetters() }
+            RECENTLY_PLAYED -> getRecentlyPlayedAlbums()
+            else -> when {
+                id.startsWith(ARTISTS_AZ_PREFIX) ->
+                    getLetter(id.removePrefix(ARTISTS_AZ_PREFIX)) { artistLetters ?: loadArtistLetters() }
+
+                id.startsWith(ALBUMS_AZ_PREFIX) ->
+                    getLetter(id.removePrefix(ALBUMS_AZ_PREFIX)) { albumLetters ?: loadAlbumLetters() }
+
+                id.startsWith(GENRE_PREFIX) -> getGenreChildren(id.removePrefix(GENRE_PREFIX))
+                id.startsWith(GENRE_SHUFFLE_PREFIX) ->
+                    getGenreShuffleTracks(id.removePrefix(GENRE_SHUFFLE_PREFIX + GENRE_PREFIX))
+
+                id.startsWith(GENRE_DECADE_PREFIX) -> getGenreDecadeChildren(id)
+                id.startsWith(GENRE_DECADE_SHUFFLE_PREFIX) -> getGenreDecadeShuffleTracks(id)
+
+                else -> getItemChildren(id)
+            }
         }
     }
 
@@ -149,6 +199,184 @@ class SubsonicTree(
                 }
             } catch (e2: Exception) {
                 Log.e(LOG_MARKER, "Failed to get random albums", e2)
+                emptyList()
+            }
+        }
+    }
+
+    private suspend fun getGenres(): List<MediaItem> = withContext(Dispatchers.IO) {
+        try {
+            val genres = api.getGenres()
+            // All 0 when the server leaves the counts out.
+            genres.filter { it.songCount > 0 }.ifEmpty { genres }
+                .sortedBy { it.name.lowercase() }
+                .map { getItem(GENRE_PREFIX + it.name) }
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Failed to get genres", e)
+            emptyList()
+        }
+    }
+
+    // Albums of the genre page opened last, reused by its decade pages.
+    @Volatile
+    private var lastGenreAlbums: Pair<String, List<Album>>? = null
+
+    private suspend fun getGenreAlbums(genre: String, reuse: Boolean): List<Album> {
+        lastGenreAlbums?.takeIf { reuse && it.first == genre }?.let { return it.second }
+        return getAllAlbums(AlbumListType.ByGenre(genre)).sortedBy(::albumSortKey)
+            .also { lastGenreAlbums = genre to it }
+    }
+
+    private suspend fun getGenreChildren(genre: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                val albums = getGenreAlbums(genre, reuse = false)
+                val decades = genreDecades(albums.map { it.year })
+                val albumGroup = if (decades.isEmpty()) null else context.getString(R.string.albums)
+                val genreId = GENRE_PREFIX + genre
+
+                listOf(getItem(GENRE_SHUFFLE_PREFIX + genreId)) +
+                        decades.map { getItem(genreDecadeId(GENRE_DECADE_PREFIX, genreId, it)) } +
+                        albums.map {
+                            val item = createAlbumItem(it, albumGroup)
+                            mediaItems.put(item.mediaId, item)
+                            item
+                        }
+            } catch (e: Exception) {
+                Log.e(LOG_MARKER, "Failed to get albums of genre $genre", e)
+                emptyList()
+            }
+        }
+
+    // getAlbumList2 can't filter by genre and year at once.
+    private suspend fun getGenreDecadeChildren(id: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                val (genreId, decade) = parseGenreDecadeId(GENRE_DECADE_PREFIX, id)
+                val albums = getGenreAlbums(genreId.removePrefix(GENRE_PREFIX), reuse = true)
+                    .filter { album -> album.year?.let { it in decade..decade + 9 } == true }
+                    .sortedBy { it.year }
+
+                listOf(getItem(genreDecadeId(GENRE_DECADE_SHUFFLE_PREFIX, genreId, decade))) +
+                        albums.map {
+                            val item = createAlbumItem(it)
+                            mediaItems.put(item.mediaId, item)
+                            item
+                        }
+            } catch (e: Exception) {
+                Log.e(LOG_MARKER, "Failed to get albums of $id", e)
+                emptyList()
+            }
+        }
+
+    private suspend fun getGenreDecadeShuffleTracks(id: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                val (genreId, decade) = parseGenreDecadeId(GENRE_DECADE_SHUFFLE_PREFIX, id)
+                api.getRandomSongs(
+                    size = SHUFFLE_TRACKS,
+                    genre = genreId.removePrefix(GENRE_PREFIX),
+                    fromYear = decade,
+                    toYear = decade + 9
+                ).map {
+                    val item = createSongItem(it)
+                    mediaItems.put(item.mediaId, item)
+                    item
+                }
+            } catch (e: Exception) {
+                Log.e(LOG_MARKER, "Failed to get random tracks of $id", e)
+                emptyList()
+            }
+        }
+
+    private suspend fun getGenreShuffleTracks(genre: String): List<MediaItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                api.getRandomSongs(size = SHUFFLE_TRACKS, genre = genre).map {
+                    val item = createSongItem(it)
+                    mediaItems.put(item.mediaId, item)
+                    item
+                }
+            } catch (e: Exception) {
+                Log.e(LOG_MARKER, "Failed to get random tracks of genre $genre", e)
+                emptyList()
+            }
+        }
+
+    // Loaded when Artists or Albums A–Z opens, reused by its letter pages.
+    @Volatile
+    private var artistLetters: Map<String, List<MediaItem>>? = null
+
+    @Volatile
+    private var albumLetters: Map<String, List<MediaItem>>? = null
+
+    private suspend fun loadArtistLetters(): Map<String, List<MediaItem>> =
+        api.getArtists().index
+            .filter { it.artists.isNotEmpty() }
+            .associate { index -> index.name to index.artists.map { createArtistItem(it) } }
+            .also { artistLetters = it }
+
+    private suspend fun loadAlbumLetters(): Map<String, List<MediaItem>> {
+        val byLetter = getAllAlbums(AlbumListType.AlphabeticalByName)
+            .groupBy { azLetter(albumSortKey(it)) }
+        return AZ_LETTERS.filter { it in byLetter }
+            .associateWith { letter ->
+                byLetter.getValue(letter).sortedBy(::albumSortKey).map { createAlbumItem(it) }
+            }
+            .also { albumLetters = it }
+    }
+
+    private suspend fun getLetters(
+        prefix: String,
+        load: suspend () -> Map<String, List<MediaItem>>
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        try {
+            load().keys.map { getItem(prefix + it) }
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Failed to get the letters of $prefix", e)
+            emptyList()
+        }
+    }
+
+    private suspend fun getLetter(
+        letter: String,
+        letters: suspend () -> Map<String, List<MediaItem>>
+    ): List<MediaItem> = withContext(Dispatchers.IO) {
+        try {
+            letters()[letter].orEmpty().onEach { mediaItems.put(it.mediaId, it) }
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Failed to get the items under $letter", e)
+            emptyList()
+        }
+    }
+
+    private suspend fun getAllAlbums(type: AlbumListType): List<Album> {
+        val albums = mutableListOf<Album>()
+        do {
+            val page = api.getAlbumsID3(type, size = ALBUM_PAGE_SIZE, offset = albums.size)
+            albums.addAll(page)
+        } while (page.size == ALBUM_PAGE_SIZE && albums.size < MAX_ALBUMS)
+        return albums
+    }
+
+    private suspend fun getRecentlyPlayedAlbums(): List<MediaItem> {
+        return try {
+            val albums = api.getAlbumsID3(AlbumListType.Recent, size = 120)
+            albums.map {
+                val item = createAlbumItem(it)
+                mediaItems.put(item.mediaId, item)
+                item
+            }
+        } catch (e: Exception) {
+            try {
+                val albums = api.getAlbums(AlbumListType.Recent, size = 120)
+                albums.map {
+                    val item = createAlbumItem(it)
+                    mediaItems.put(item.mediaId, item)
+                    item
+                }
+            } catch (e2: Exception) {
+                Log.e(LOG_MARKER, "Failed to get recently played albums", e2)
                 emptyList()
             }
         }
@@ -402,6 +630,14 @@ class SubsonicTree(
         return AlbumArtContentProvider.mapUri(remoteUrl.toUri(), cacheKey)
     }
 }
+
+// getAlbumList2's maximum size.
+private const val ALBUM_PAGE_SIZE = 500
+// In case a server ignores the offset.
+private const val MAX_ALBUMS = 50_000
+
+private fun albumSortKey(album: Album): String =
+    (album.sortName?.takeIf(String::isNotBlank) ?: album.name).lowercase()
 
 internal fun subsonicArtworkCacheKey(
     serverUrl: String,

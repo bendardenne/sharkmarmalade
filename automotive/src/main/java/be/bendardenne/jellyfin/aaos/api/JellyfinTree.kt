@@ -17,6 +17,7 @@ import be.bendardenne.jellyfin.aaos.MediaItemFactory.Companion.ROOT_ID
 import be.bendardenne.jellyfin.aaos.R
 import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.LOG_MARKER
 import be.bendardenne.jellyfin.aaos.auth
+import be.bendardenne.jellyfin.aaos.voice.VoiceSearchBackend
 import com.google.common.cache.Cache
 import com.google.common.cache.CacheBuilder
 import kotlinx.coroutines.Dispatchers
@@ -292,6 +293,9 @@ class JellyfinTree(
             Log.e(LOG_MARKER, "Error reporting playback stopped to Jellyfin", e)
         }
     }
+
+    override fun voiceSearchBackend(): VoiceSearchBackend =
+        JellyfinVoiceBackend(jellyfinApi, toItem = { cache(it) }, children = { getChildren(it) })
 
     /**
      * Clears the cached MediaItems.

@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.Rating
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -37,12 +38,20 @@ import be.bendardenne.jellyfin.aaos.SharkMarmaladeConstants.PREF_BITRATE
 import be.bendardenne.jellyfin.aaos.api.MediaTree
 import be.bendardenne.jellyfin.aaos.api.MediaTreeFactory
 import be.bendardenne.jellyfin.aaos.signin.SignInActivity
+import be.bendardenne.jellyfin.aaos.voice.VoiceOutcome
+import be.bendardenne.jellyfin.aaos.voice.VoiceResult
+import be.bendardenne.jellyfin.aaos.voice.VoiceSearch
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import dev.zt64.subsonic.api.model.SubsonicErrorCode
+import dev.zt64.subsonic.api.model.SubsonicException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import kotlin.collections.listOf
 
 
@@ -243,6 +252,12 @@ class JellyfinMediaLibrarySessionCallback(
         startPositionMs: Long,
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
         Log.i(LOG_MARKER, "onSetMediaItems $mediaItems")
+        mediaItems.singleOrNull()?.takeIf { VoiceSearch.isSearchRequest(it) }?.let {
+            return SuspendToFutureAdapter.launchFuture {
+                // Failing leaves the current queue alone.
+                playFromVoice(mediaSession, it) ?: throw IllegalStateException("Resumed the current queue")
+            }
+        }
         return SuspendToFutureAdapter.launchFuture {
             if (isSingleItemWithParent(mediaItems)) {
                 val singleItem = mediaItems[0]
@@ -266,6 +281,112 @@ class JellyfinMediaLibrarySessionCallback(
             savePlaylist(resolvedItems)
             mediaItemsWithStartPosition
         }
+    }
+
+    private fun voiceSearch(): VoiceSearch {
+        val label = service.applicationInfo.loadLabel(service.packageManager).toString()
+        return VoiceSearch(mediaTree, label)
+    }
+
+    /** Null if the current queue was resumed; on failure, sends a session error and throws. */
+    private suspend fun playFromVoice(
+        mediaSession: MediaSession,
+        request: MediaItem,
+    ): MediaSession.MediaItemsWithStartPosition? {
+        val query = request.requestMetadata.searchQuery.orEmpty()
+        fun signInError() = mediaSession.sendError(
+            SessionError(
+                SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED,
+                service.getString(R.string.sign_in_to_your_jellyfin_server),
+                authenticationExtras(),
+            )
+        )
+        if (!accountManager.isAuthenticated) {
+            signInError()
+            throw IllegalStateException("Voice request while signed out")
+        }
+
+        val voiceSearch = voiceSearch()
+        val result = try {
+            when (val outcome = voiceSearch.resolve(request)) {
+                is VoiceOutcome.Play -> outcome.result
+                is VoiceOutcome.Unspecified -> {
+                    val player = mediaSession.player
+                    // An ended queue is also the saved one: shuffle the library instead.
+                    val ended = player.playbackState == Player.STATE_ENDED
+                    if (!outcome.shuffle && !ended && player.mediaItemCount > 0) {
+                        Util.handlePlayButtonAction(player)
+                        return null
+                    }
+                    defaultVoiceQueue(player, voiceSearch, outcome.shuffle || ended)
+                }
+                VoiceOutcome.NotFound -> null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(LOG_MARKER, "Voice search for '$query' failed", e)
+            if (isAuthError(e)) {
+                signInError()
+            } else {
+                mediaSession.sendError(
+                    SessionError(SessionError.ERROR_IO, service.getString(R.string.voice_search_failed))
+                )
+            }
+            throw e
+        }
+
+        if (result == null || result.tracks.isEmpty()) {
+            val message = service.getString(R.string.voice_not_found, query)
+            Log.w(LOG_MARKER, message)
+            mediaSession.sendError(SessionError(SessionError.ERROR_BAD_VALUE, message))
+            throw NoSuchElementException(message)
+        }
+
+        mediaSession.player.shuffleModeEnabled = result.shuffle
+        mediaSession.setMediaButtonPreferences(CommandButtons.createButtons(mediaSession.player))
+        savePlaylist(result.tracks)
+        return MediaSession.MediaItemsWithStartPosition(
+            result.tracks, result.startIndex, result.startPositionMs
+        )
+    }
+
+    private fun isAuthError(e: Exception): Boolean = when (e) {
+        is InvalidStatusException -> e.status == 401 || e.status == 403
+        is SubsonicException -> e.code == SubsonicErrorCode.WRONG_USERNAME_OR_PASSWORD ||
+                e.code == SubsonicErrorCode.UNAUTHORIZED
+        else -> false
+    }
+
+    /** "Play some music" with no queue: the saved one, else shuffle the library. */
+    private suspend fun defaultVoiceQueue(
+        player: Player,
+        voiceSearch: VoiceSearch,
+        shuffle: Boolean,
+    ): VoiceResult? {
+        if (!shuffle) {
+            val saved = try {
+                savedQueue()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(LOG_MARKER, "Couldn't restore the saved queue", e)
+                null
+            }
+            // Saved at the end of its last track: finished, so shuffle the library.
+            val lastDurationMs = saved?.mediaItems?.lastOrNull()?.mediaMetadata?.durationMs
+            val finished = saved != null && lastDurationMs != null &&
+                    saved.startIndex >= saved.mediaItems.lastIndex && saved.startPositionMs >= lastDurationMs - 3_000
+            // The saved index is only right if the whole queue is still there.
+            if (saved != null && !finished && saved.mediaItems.isNotEmpty() &&
+                saved.mediaItems.all { it.mediaMetadata.isPlayable == true }
+            ) {
+                return VoiceResult(
+                    saved.mediaItems, saved.startIndex, player.shuffleModeEnabled, saved.startPositionMs
+                )
+            }
+        }
+        return voiceSearch.shuffleLibrary()
     }
 
     /**
@@ -350,23 +471,25 @@ class JellyfinMediaLibrarySessionCallback(
         controller: MediaSession.ControllerInfo,
         isForPlayback: Boolean
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-        return SuspendToFutureAdapter.launchFuture {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(service)
+        return SuspendToFutureAdapter.launchFuture { savedQueue() }
+    }
 
-            val mediaItemsToRestore = prefs
-                .getString(PLAYLIST_IDS_PREF, "")
-                ?.split(",")
-                ?.map { async { mediaTree.getItem(it) } }
-                ?.awaitAll() ?: listOf()
+    private suspend fun savedQueue(): MediaSession.MediaItemsWithStartPosition = coroutineScope {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(service)
 
-            Log.d(LOG_MARKER, "Resuming playback with $mediaItemsToRestore")
+        val mediaItemsToRestore = prefs
+            .getString(PLAYLIST_IDS_PREF, "")
+            ?.split(",")
+            ?.map { async { mediaTree.getItem(it) } }
+            ?.awaitAll() ?: listOf()
 
-            MediaSession.MediaItemsWithStartPosition(
-                mediaItemsToRestore,
-                prefs.getInt(PLAYLIST_INDEX_PREF, 0),
-                prefs.getLong(PLAYLIST_TRACK_POSITION_MS_PREF, 0),
-            )
-        }
+        Log.d(LOG_MARKER, "Resuming playback with $mediaItemsToRestore")
+
+        MediaSession.MediaItemsWithStartPosition(
+            mediaItemsToRestore,
+            prefs.getInt(PLAYLIST_INDEX_PREF, 0),
+            prefs.getLong(PLAYLIST_TRACK_POSITION_MS_PREF, 0),
+        )
     }
 
     override fun onCustomCommand(
